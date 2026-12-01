@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
