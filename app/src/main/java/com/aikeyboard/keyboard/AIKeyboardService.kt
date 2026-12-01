@@ -3,18 +3,37 @@ package com.aikeyboard.keyboard
 import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.InputConnection
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import com.aikeyboard.ai.AIRequest
+import com.aikeyboard.ai.AIResult
+import com.aikeyboard.ai.OpenAIProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var symbols = false
     private lateinit var keysContainer: LinearLayout
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
 
     override fun onCreateInputView(): View {
         val panel = LinearLayout(this).apply {
@@ -27,12 +46,8 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        toolbar.addView(toolButton("AI") {
-            Toast.makeText(this, "AI assistant is coming in the next development phase.", Toast.LENGTH_SHORT).show()
-        }, weightedParams())
-        toolbar.addView(toolButton("Rewrite") {
-            Toast.makeText(this, "AI writing tools are coming soon.", Toast.LENGTH_SHORT).show()
-        }, weightedParams())
+        toolbar.addView(toolButton("AI") { showAiPrompt() }, weightedParams())
+        toolbar.addView(toolButton("Rewrite") { runWritingAction("Rewrite the selected text clearly and naturally.") }, weightedParams())
         toolbar.addView(toolButton("🎙") {
             Toast.makeText(this, "Voice input is coming soon.", Toast.LENGTH_SHORT).show()
         }, weightedParams())
@@ -42,6 +57,136 @@ class AIKeyboardService : InputMethodService() {
         panel.addView(keysContainer)
         renderKeys()
         return panel
+    }
+
+    private fun isSensitiveField(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        val fieldClass = type and InputType.TYPE_MASK_CLASS
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        if (fieldClass == InputType.TYPE_CLASS_TEXT) {
+            return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        return fieldClass == InputType.TYPE_CLASS_NUMBER &&
+            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    }
+
+    private fun runWritingAction(instruction: String) {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
+        if (selected.isBlank()) {
+            showAiPrompt(instruction)
+            return
+        }
+        requestAi(selected, instruction)
+    }
+
+    private fun showAiPrompt(defaultInstruction: String = "Help me write or improve this text. Return the result only.") {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
+        val input = EditText(this).apply {
+            setText(selected)
+            hint = "Type a prompt or select text in the app first"
+            minLines = 3
+            maxLines = 7
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(TextView(this@AIKeyboardService).apply {
+                text = "Only the text you submit here is sent to AI."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Ask OpenAI")
+            .setView(wrapper)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Generate", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val prompt = input.text.toString().trim()
+                        if (prompt.isBlank()) {
+                            input.error = "Enter text first"
+                        } else {
+                            dialog.dismiss()
+                            requestAi(prompt, defaultInstruction)
+                        }
+                    }
+                }
+                dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                dialog.show()
+            }
+    }
+
+    private fun requestAi(prompt: String, instruction: String) {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val backendUrl = prefs.getString("backend_url", "").orEmpty()
+        val token = prefs.getString("session_token", "").orEmpty()
+        if (backendUrl.isBlank() || token.isBlank()) {
+            Toast.makeText(this, "Set your backend URL and session token in AI Keyboard settings first.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val loading = android.app.ProgressDialog(this).apply {
+            setMessage("Connecting to OpenAI…")
+            setCancelable(false)
+            window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+            show()
+        }
+        serviceScope.launch {
+            val result = OpenAIProvider(backendUrl) { token }.generate(
+                AIRequest(prompt = prompt, instruction = instruction, model = "gpt-5.5")
+            )
+            loading.dismiss()
+            when (result) {
+                is AIResult.Success -> showAiResult(result.text)
+                is AIResult.Failure -> Toast.makeText(this@AIKeyboardService, result.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showAiResult(text: String) {
+        val output = TextView(this).apply {
+            this.text = text
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val scroll = ScrollView(this).apply { addView(output) }
+        AlertDialog.Builder(this)
+            .setTitle("OpenAI result")
+            .setView(scroll)
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Copy", null)
+            .setPositiveButton("Insert", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        currentInputConnection?.commitText(text, 1)
+                        dialog.dismiss()
+                    }
+                    dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AI response", text))
+                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                dialog.show()
+            }
     }
 
     private fun renderKeys() {
@@ -82,7 +227,9 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton("English") { }, keyParams(1f))
         bottom.addView(keyButton("space") { currentInputConnection?.commitText(" ", 1) }, keyParams(4f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.8f))
-        bottom.addView(keyButton("↵") { currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER)) }, keyParams(1.1f))
+        bottom.addView(keyButton("↵") {
+            currentInputConnection?.performEditorAction(currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED)
+        }, keyParams(1.1f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(50))
     }
 
