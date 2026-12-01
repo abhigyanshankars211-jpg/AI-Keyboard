@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -58,6 +59,7 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             isClickable = false
+            isFocusable = false
         }
         toolbar.addView(toolButton("✦ AI") { showAiPrompt() }, toolParams())
         toolbar.addView(toolButton("Rewrite") {
@@ -88,6 +90,7 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun runWritingAction(instruction: String) {
+        Toast.makeText(this, "Rewrite tapped", Toast.LENGTH_SHORT).show()
         if (isSensitiveField()) {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
             return
@@ -111,6 +114,7 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun showAiPrompt(defaultInstruction: String = "Help me write or improve this text. Return the result only.") {
+        Toast.makeText(this, "AI tapped", Toast.LENGTH_SHORT).show()
         if (isSensitiveField()) {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
             return
@@ -222,7 +226,7 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", """!?/;:"'.,""")
+            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         }
@@ -254,7 +258,7 @@ class AIKeyboardService : InputMethodService() {
             renderKeys()
         }, keyParams(1.45f))
         bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
-        bottom.addView(keyButton("☻") { commit("😊") }, keyParams(0.95f))
+        bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
         bottom.addView(keyButton("") { currentInputConnection?.commitText(" ", 1) }, keyParams(4.1f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
@@ -273,19 +277,29 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    // Use TextView touch targets for toolbar actions; Button's default inset/minimum
-    // touch handling can make compact IME toolbar controls unreliable on some devices.
-    private fun toolButton(label: String, action: () -> Unit) = TextView(this).apply {
+    // Reliable toolbar buttons for IME: use Button with min sizes disabled and touch listener fallback
+    private fun toolButton(label: String, action: () -> Unit) = Button(this).apply {
         text = label
+        isAllCaps = false
         textSize = 14f
         gravity = Gravity.CENTER
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         background = roundedKey(specialColor, 10)
+        setPadding(dp(4), 0, dp(4), 0)
+        minWidth = 0
+        minimumWidth = 0
+        minimumHeight = 0
+        stateListAnimator = null
         isClickable = true
         isFocusable = false
-        setPadding(dp(8), 0, dp(8), 0)
         setOnClickListener { action() }
+        setOnTouchListener { v, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                v.performClick()
+            }
+            true
+        }
     }
 
     private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): Button = Button(this).apply {
