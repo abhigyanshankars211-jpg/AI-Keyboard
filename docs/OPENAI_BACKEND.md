@@ -2,7 +2,7 @@
 
 ## Vercel environment variables
 
-Set these in the Vercel project settings (server-side only):
+Set these in Vercel → Project Settings → Environment Variables:
 - `OPENAI_API_KEY`: OpenAI project API key.
 - `FIREBASE_WEB_API_KEY`: Firebase project's Web API key. Firebase API keys identify the project; restrict the key to the Identity Toolkit API where practical.
 - `OPENAI_MODEL` (optional): `gpt-6.2-sol` by default; may be set to `gpt-6.2-astra` or `gpt-6-luna`.
@@ -13,10 +13,9 @@ Do not add secrets to GitHub source files or the Android APK.
 
 In the AI Keyboard app, configure:
 - Backend URL: deployed Vercel HTTPS URL.
-- Firebase project URL.
-- Firebase anon/publishable key.
+- Firebase Web API key from Firebase Console → Project settings → General → Your apps.
 
-Then create an account or sign in. The app receives a Firebase ID token and encrypts it at rest using Android Keystore AES-GCM. The keyboard sends that token as a Bearer token to the backend.
+Then create an account or sign in. The app receives a Firebase ID token and encrypts it at rest using Android Keystore AES-GCM. The keyboard sends that token as a Bearer token to the backend. The Firebase Web API key is a project identifier, not an admin credential; do not use Firebase service-account private keys in the app.
 
 ## Backend authentication
 
