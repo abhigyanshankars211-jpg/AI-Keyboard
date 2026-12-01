@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         }
 
         val authTitle = TextView(this).apply {
-            text = "OpenAI account"
+            text = "AI Keyboard account"
             textSize = 20f
             setPadding(0, 22, 0, 8)
         }
@@ -148,7 +148,7 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (result.success && !result.accessToken.isNullOrBlank()) {
                     tokenStore.save(result.accessToken)
-                    status.text = "Signed in successfully. OpenAI is ready when backend is deployed."
+                    status.text = "Signed in successfully. Your AI Keyboard account is connected."
                     passwordInput.text.clear()
                 } else {
                     status.text = result.message ?: "Authentication did not complete."
