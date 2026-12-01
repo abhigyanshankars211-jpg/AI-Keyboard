@@ -8,11 +8,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -64,9 +62,7 @@ class AIKeyboardService : InputMethodService() {
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = false
-            toolbarLabels.forEach { label ->
+            toolbarLabels.forEachIndexed { index, label ->
                 addView(TextView(this@AIKeyboardService).apply {
                     text = label
                     textSize = 14f
@@ -74,20 +70,10 @@ class AIKeyboardService : InputMethodService() {
                     setTextColor(labelColor)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     background = roundedKey(specialColor, 10)
-                    isClickable = false
+                    isClickable = true
                     isFocusable = false
+                    setOnClickListener { toolbarActions[index].invoke() }
                 }, toolParams())
-            }
-            // Handle taps at the toolbar parent level. This avoids IME child-button
-            // touch dispatch differences seen on some Android keyboard implementations.
-            setOnTouchListener { view, event ->
-                if (event.action == MotionEvent.ACTION_UP) {
-                    val segmentWidth = view.width.toFloat() / toolbarActions.size
-                    val index = (event.x / segmentWidth).toInt().coerceIn(0, toolbarActions.lastIndex)
-                    toolbarActions[index].invoke()
-                    view.performClick()
-                }
-                true
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -324,18 +310,15 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): Button = Button(this).apply {
+    private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
         text = label
-        isAllCaps = false
         textSize = if (label.length == 1) 22f else 13f
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         background = roundedKey(if (special) specialColor else keyColor, 10)
         setPadding(0, 0, 0, 0)
-        minWidth = 0
-        minimumWidth = 0
-        minimumHeight = 0
-        stateListAnimator = null
+        isClickable = true
+        isFocusable = false
         setOnClickListener { action() }
     }
 
