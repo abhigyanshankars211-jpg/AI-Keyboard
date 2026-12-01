@@ -148,7 +148,7 @@ class AIKeyboardService : InputMethodService() {
         }
         serviceScope.launch {
             val result = OpenAIProvider(backendUrl) { token }.generate(
-                AIRequest(prompt = prompt, instruction = instruction, model = "gpt-5.5")
+                AIRequest(prompt = prompt, instruction = instruction, model = "gpt-6.2-astra")
             )
             loading.dismiss()
             when (result) {
