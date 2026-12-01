@@ -43,8 +43,6 @@ class AIKeyboardService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        window?.navigationBarColor = panelColor
-        window?.decorView?.systemUiVisibility = 0
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(5), dp(5), dp(5), dp(7))
@@ -94,21 +92,12 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
             return
         }
-        val connection = currentInputConnection
-        val selected = connection?.getSelectedText(0)?.toString().orEmpty()
-        if (selected.isNotBlank()) {
-            // Android commitText replaces the currently selected text.
-            requestAi(selected, instruction, replaceBeforeCursor = 0)
-            return
+        val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
+        if (selected.isBlank()) {
+            showAiPrompt(instruction)
+        } else {
+            requestAi(selected, instruction)
         }
-
-        // If nothing is selected, rewrite the text immediately before the cursor.
-        val beforeCursor = connection?.getTextBeforeCursor(2000, 0)?.toString().orEmpty()
-        if (beforeCursor.isBlank()) {
-            Toast.makeText(this, "Type a message first, then tap Rewrite.", Toast.LENGTH_LONG).show()
-            return
-        }
-        requestAi(beforeCursor, instruction, replaceBeforeCursor = beforeCursor.length)
     }
 
     private fun showAiPrompt(defaultInstruction: String = "Help me write or improve this text. Return the result only.") {
@@ -155,7 +144,7 @@ class AIKeyboardService : InputMethodService() {
         dialog.show()
     }
 
-    private fun requestAi(prompt: String, instruction: String, replaceBeforeCursor: Int = 0) {
+    private fun requestAi(prompt: String, instruction: String) {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
         val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
@@ -176,13 +165,13 @@ class AIKeyboardService : InputMethodService() {
             )
             loading.dismiss()
             when (result) {
-                is AIResult.Success -> showAiResult(result.text, replaceBeforeCursor)
+                is AIResult.Success -> showAiResult(result.text)
                 is AIResult.Failure -> Toast.makeText(this@AIKeyboardService, result.message, Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private fun showAiResult(text: String, replaceBeforeCursor: Int = 0) {
+    private fun showAiResult(text: String) {
         val output = TextView(this).apply {
             this.text = text
             textSize = 16f
@@ -199,11 +188,7 @@ class AIKeyboardService : InputMethodService() {
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val connection = currentInputConnection
-                if (replaceBeforeCursor > 0) {
-                    connection?.deleteSurroundingText(replaceBeforeCursor, 0)
-                }
-                connection?.commitText(text, 1)
+                currentInputConnection?.commitText(text, 1)
                 dialog.dismiss()
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
