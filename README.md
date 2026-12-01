@@ -24,7 +24,7 @@ Every push to `main` triggers **Android CI**. When the workflow succeeds, downlo
 
 ## Privacy
 
-The initial keyboard does not send typed text to any AI service and does not store keystrokes. AI toolbar actions are placeholders until the provider integration milestone is implemented.
+The initial keyboard does not send typed text to any AI service and does not store keystrokes. AI actions send only explicitly submitted text to the configured secure backend.
 
 ## Planned
 
@@ -33,3 +33,12 @@ The initial keyboard does not send typed text to any AI service and does not sto
 - Explicit user-submitted text only
 - Voice input and optional spoken responses
 - Secure backend and provider credential management
+
+
+## Firebase Authentication setup
+
+1. Create a Firebase project and add a Web app in Project settings.
+2. Enable Authentication → Sign-in method → Email/Password.
+3. Copy the Web API key from Project settings → General → Your apps.
+4. Save the Vercel backend URL and Firebase Web API key in the Android app.
+5. Add `OPENAI_API_KEY` and `FIREBASE_WEB_API_KEY` to the Vercel project's Production environment and redeploy.
