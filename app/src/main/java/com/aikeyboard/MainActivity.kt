@@ -151,7 +151,7 @@ class MainActivity : Activity() {
         keyboardCard.addView(label("Activate AI Keyboard in Android settings, then select it as your current keyboard.", 13f, textMuted, false),
             marginParams(top = 5, bottom = 14))
         keyboardCard.addView(actionButton("Enable AI Keyboard", accent, Color.rgb(8, 24, 30)) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            openInputMethodSettings()
         }, marginParams(bottom = 9))
         keyboardCard.addView(actionButton("Choose AI Keyboard", surface, textMain) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -171,6 +171,27 @@ class MainActivity : Activity() {
             addView(content)
         }
         setContentView(scroll)
+    }
+
+    private fun openInputMethodSettings() {
+        val settingsIntent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)
+        try {
+            if (settingsIntent.resolveActivity(packageManager) != null) {
+                startActivity(settingsIntent)
+            } else {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (error: Exception) {
+                Toast.makeText(
+                    this,
+                    "Android Settings could not be opened. Go to Settings > System settings > Keyboard & input method.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun authenticate(createAccount: Boolean) {
