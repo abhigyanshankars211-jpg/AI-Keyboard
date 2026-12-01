@@ -28,6 +28,9 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug
 
+      - name: Print debug signing fingerprints for Firebase
+        run: keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
