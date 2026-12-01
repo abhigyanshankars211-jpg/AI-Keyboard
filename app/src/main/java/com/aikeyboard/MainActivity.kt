@@ -84,7 +84,16 @@ class MainActivity : Activity() {
             marginParams(top = 5, bottom = 14))
 
         backendInput = field("Backend URL  •  https://ai-keyboard-opal.vercel.app", InputType.TYPE_TEXT_VARIATION_URI)
-        backendInput.setText(prefs.getString("backend_url", "https://ai-keyboard-opal.vercel.app"))
+        val savedBackendUrl = prefs.getString("backend_url", null)
+        val productionBackendUrl = "https://ai-keyboard-abhigyanshankars211-jpg.vercel.app"
+        val effectiveBackendUrl = if (savedBackendUrl.isNullOrBlank() ||
+            savedBackendUrl.contains("ai-keyboard-opal.vercel.app")) {
+            productionBackendUrl
+        } else savedBackendUrl
+        backendInput.setText(effectiveBackendUrl)
+        if (effectiveBackendUrl != savedBackendUrl) {
+            prefs.edit().putString("backend_url", effectiveBackendUrl).apply()
+        }
         firebaseApiKeyInput = field("Firebase Web API key", InputType.TYPE_CLASS_TEXT)
         firebaseApiKeyInput.setText(prefs.getString("firebase_web_api_key", ""))
 
