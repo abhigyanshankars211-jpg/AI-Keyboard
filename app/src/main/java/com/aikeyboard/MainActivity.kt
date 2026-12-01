@@ -102,9 +102,16 @@ class MainActivity : Activity() {
                 firebaseApiKeyInput.error = "Enter your Firebase Web API key"
                 return@actionButton
             }
-            prefs.edit().putString("backend_url", backend)
-                .putString("firebase_web_api_key", firebaseKey).apply()
-            setStatus("Connection settings saved on this device.", true)
+            try {
+                prefs.edit().putString("backend_url", backend)
+                    .putString("firebase_web_api_key", firebaseKey).apply()
+                Toast.makeText(this, "Connection settings saved.", Toast.LENGTH_SHORT).show()
+                if (::status.isInitialized) {
+                    setStatus("Connection settings saved on this device.", true)
+                }
+            } catch (error: Exception) {
+                Toast.makeText(this, "Could not save settings: ${error.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+            }
         }
         setupCard.addView(saveConfig)
         content.addView(setupCard, marginParams(bottom = 16))
