@@ -38,7 +38,11 @@ module.exports = async function handler(req, res) {
       return send(res, 413, { error: "Text is too long. Please shorten it and try again." });
     }
 
-    const selectedModel = model === "gpt-6.2-astra" ? model : "gpt-6.2-astra";
+    // Keep model selection server-controlled so the APK cannot force an expensive or
+    // unavailable model. GPT-6.2 Sol is the recommended everyday-work default.
+    const allowedModels = new Set(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"]);
+    const configuredModel = process.env.OPENAI_MODEL || "gpt-6.2-sol";
+    const selectedModel = allowedModels.has(configuredModel) ? configuredModel : "gpt-6.2-sol";
     const safeInstruction = typeof instruction === "string"
       ? instruction.slice(0, 1000)
       : "Answer helpfully and clearly.";
@@ -55,7 +59,8 @@ module.exports = async function handler(req, res) {
         input: prompt,
         max_output_tokens: 1000,
         store: false
-      })
+      }),
+      signal: AbortSignal.timeout(60000)
     });
 
     const data = await upstream.json().catch(() => ({}));
