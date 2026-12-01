@@ -1,11 +1,10 @@
-# OpenAI backend and Supabase authentication
+# OpenAI backend and Firebase authentication
 
 ## Vercel environment variables
 
 Set these in the Vercel project settings (server-side only):
 - `OPENAI_API_KEY`: OpenAI project API key.
-- `SUPABASE_URL`: Supabase project URL, for example `https://PROJECT_REF.supabase.co`.
-- `SUPABASE_ANON_KEY`: Supabase publishable/anon key. This is designed for client use; never use a service-role key in the app.
+- `FIREBASE_WEB_API_KEY`: Firebase project's Web API key. Firebase API keys identify the project; restrict the key to the Identity Toolkit API where practical.
 - `OPENAI_MODEL` (optional): `gpt-6.2-sol` by default; may be set to `gpt-6.2-astra` or `gpt-6-luna`.
 
 Do not add secrets to GitHub source files or the Android APK.
@@ -14,14 +13,14 @@ Do not add secrets to GitHub source files or the Android APK.
 
 In the AI Keyboard app, configure:
 - Backend URL: deployed Vercel HTTPS URL.
-- Supabase project URL.
-- Supabase anon/publishable key.
+- Firebase project URL.
+- Firebase anon/publishable key.
 
-Then create an account or sign in. The app receives a Supabase access token and encrypts it at rest using Android Keystore AES-GCM. The keyboard sends that token as a Bearer token to the backend.
+Then create an account or sign in. The app receives a Firebase ID token and encrypts it at rest using Android Keystore AES-GCM. The keyboard sends that token as a Bearer token to the backend.
 
 ## Backend authentication
 
-`POST /api/v1/keyboard/respond` validates the bearer token by calling Supabase Auth's `GET /auth/v1/user` endpoint. Only then does it call OpenAI's Responses API. It does not trust client-supplied user IDs or unsigned JWT claims.
+`POST /api/v1/keyboard/respond` validates the bearer token by calling Firebase Authentication's `accounts:lookup` endpoint using the ID token. Only then does it call OpenAI's Responses API. It does not trust client-supplied user IDs or unsigned JWT claims.
 
 ## Privacy and safeguards
 
@@ -34,7 +33,7 @@ Then create an account or sign in. The app receives a Supabase access token and 
 
 ## User setup still required
 
-Create a Supabase project, configure email authentication, and add the project URL + anon key in the app. Deploy this repository as a Vercel Node.js project and configure the three environment variables above.
+Create a Firebase project, add a Web app, enable Email/Password sign-in, and add the Firebase Web API key in the app. In Vercel, configure `OPENAI_API_KEY` and `FIREBASE_WEB_API_KEY`, then redeploy.
 
 ## Default model
 
