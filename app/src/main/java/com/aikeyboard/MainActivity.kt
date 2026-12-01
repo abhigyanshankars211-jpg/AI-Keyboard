@@ -17,13 +17,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.aikeyboard.ai.SupabaseAuthClient
+import com.aikeyboard.ai.FirebaseAuthClient
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var backendInput: EditText
-    private lateinit var supabaseUrlInput: EditText
-    private lateinit var anonKeyInput: EditText
+    private lateinit var firebaseApiKeyInput: EditText
     private lateinit var emailInput: EditText
     private lateinit var passwordInput: EditText
     private lateinit var status: TextView
@@ -81,35 +80,30 @@ class MainActivity : Activity() {
 
         val setupCard = card()
         setupCard.addView(sectionTitle("CONNECT YOUR AI"))
-        setupCard.addView(label("Add your deployed backend and Supabase project details.", 13f, textMuted, false),
+        setupCard.addView(label("Connect your Vercel backend and Firebase project.", 13f, textMuted, false),
             marginParams(top = 5, bottom = 14))
 
-        backendInput = field("Backend URL  •  https://your-app.vercel.app", InputType.TYPE_TEXT_VARIATION_URI)
-        backendInput.setText(prefs.getString("backend_url", ""))
-        supabaseUrlInput = field("Supabase project URL", InputType.TYPE_TEXT_VARIATION_URI)
-        supabaseUrlInput.setText(prefs.getString("supabase_url", ""))
-        anonKeyInput = field("Supabase publishable / anon key", InputType.TYPE_CLASS_TEXT)
-        anonKeyInput.setText(prefs.getString("supabase_anon_key", ""))
+        backendInput = field("Backend URL  •  https://ai-keyboard-opal.vercel.app", InputType.TYPE_TEXT_VARIATION_URI)
+        backendInput.setText(prefs.getString("backend_url", "https://ai-keyboard-opal.vercel.app"))
+        firebaseApiKeyInput = field("Firebase Web API key", InputType.TYPE_CLASS_TEXT)
+        firebaseApiKeyInput.setText(prefs.getString("firebase_web_api_key", ""))
 
         setupCard.addView(backendInput, marginParams(bottom = 10))
-        setupCard.addView(supabaseUrlInput, marginParams(bottom = 10))
-        setupCard.addView(anonKeyInput, marginParams(bottom = 14))
+        setupCard.addView(firebaseApiKeyInput, marginParams(bottom = 14))
 
         val saveConfig = actionButton("Save connection settings", primary, Color.WHITE) {
             val backend = backendInput.text.toString().trim()
-            val supabase = supabaseUrlInput.text.toString().trim()
-            val anon = anonKeyInput.text.toString().trim()
+            val firebaseKey = firebaseApiKeyInput.text.toString().trim()
             if (!backend.startsWith("https://")) {
                 backendInput.error = "Enter a secure HTTPS backend URL"
                 return@actionButton
             }
-            if (!supabase.startsWith("https://") || anon.isBlank()) {
-                supabaseUrlInput.error = "Enter Supabase HTTPS URL and public key"
+            if (firebaseKey.isBlank()) {
+                firebaseApiKeyInput.error = "Enter your Firebase Web API key"
                 return@actionButton
             }
             prefs.edit().putString("backend_url", backend)
-                .putString("supabase_url", supabase)
-                .putString("supabase_anon_key", anon).apply()
+                .putString("firebase_web_api_key", firebaseKey).apply()
             setStatus("Connection settings saved on this device.", true)
         }
         setupCard.addView(saveConfig)
@@ -173,13 +167,12 @@ class MainActivity : Activity() {
     }
 
     private fun authenticate(createAccount: Boolean) {
-        val supabaseUrl = supabaseUrlInput.text.toString().trim()
-        val anonKey = anonKeyInput.text.toString().trim()
+        val firebaseApiKey = firebaseApiKeyInput.text.toString().trim()
         val email = emailInput.text.toString().trim()
         val password = passwordInput.text.toString()
-        if (!supabaseUrl.startsWith("https://") || anonKey.isBlank()) {
-            setStatus("Save your Supabase project settings first.", false)
-            supabaseUrlInput.error = "Supabase settings required"
+        if (firebaseApiKey.isBlank()) {
+            setStatus("Save your Firebase Web API key first.", false)
+            firebaseApiKeyInput.error = "Firebase API key required"
             return
         }
         if (email.isBlank() || !email.contains("@")) {
@@ -192,7 +185,7 @@ class MainActivity : Activity() {
         }
         setStatus(if (createAccount) "Creating your account…" else "Signing in…", false)
         thread {
-            val result = SupabaseAuthClient(supabaseUrl, anonKey).let {
+            val result = FirebaseAuthClient(firebaseApiKey).let {
                 if (createAccount) it.signUp(email, password) else it.signIn(email, password)
             }
             runOnUiThread {
