@@ -1,7 +1,7 @@
 const { createHmac, timingSafeEqual } = require("node:crypto");
 
 const MAX_PROMPT_CHARS = 8000;
-const ALLOWED_MODELS = new Set(["gpt-5.5"]);
+const ALLOWED_MODELS = new Set(["gpt-6.2-astra"]);
 
 function send(res, status, payload) {
   res.status(status).setHeader("Content-Type", "application/json; charset=utf-8");
@@ -63,7 +63,7 @@ module.exports = async function handler(req, res) {
 
   const selectedModel = typeof model === "string" && ALLOWED_MODELS.has(model)
     ? model
-    : "gpt-5.5";
+    : "gpt-6.2-astra";
   const safeInstruction = typeof instruction === "string"
     ? instruction.slice(0, 1000)
     : "Answer helpfully and clearly.";
