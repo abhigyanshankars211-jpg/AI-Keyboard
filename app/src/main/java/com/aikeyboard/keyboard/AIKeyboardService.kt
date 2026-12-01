@@ -285,31 +285,6 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    // Reliable toolbar buttons for IME: use Button with min sizes disabled and touch listener fallback
-    private fun toolButton(label: String, action: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        textSize = 14f
-        gravity = Gravity.CENTER
-        setTextColor(labelColor)
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        background = roundedKey(specialColor, 10)
-        setPadding(dp(4), 0, dp(4), 0)
-        minWidth = 0
-        minimumWidth = 0
-        minimumHeight = 0
-        stateListAnimator = null
-        isClickable = true
-        isFocusable = false
-        setOnClickListener { action() }
-        setOnTouchListener { v, event ->
-            if (event.action == MotionEvent.ACTION_UP) {
-                v.performClick()
-            }
-            true
-        }
-    }
-
     private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
         text = label
         textSize = if (label.length == 1) 22f else 13f
