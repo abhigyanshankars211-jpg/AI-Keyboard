@@ -256,7 +256,7 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton("↵", special = true) {
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
-            currentInputConnection?.commitText("\\n", 1)
+            currentInputConnection?.commitText("\n", 1)
         }, keyParams(1.3f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
