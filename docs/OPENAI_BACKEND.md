@@ -1,39 +1,36 @@
-# OpenAI backend contract
+# OpenAI backend and Supabase authentication
 
-The Android app calls this Vercel serverless endpoint. The OpenAI secret stays in the hosting provider's environment variables and is never packaged in the APK.
+## Vercel environment variables
 
-## Endpoint
+Set these in the Vercel project settings (server-side only):
+- `OPENAI_API_KEY`: OpenAI project API key.
+- `SUPABASE_URL`: Supabase project URL, for example `https://PROJECT_REF.supabase.co`.
+- `SUPABASE_ANON_KEY`: Supabase publishable/anon key. This is designed for client use; never use a service-role key in the app.
 
-`POST /v1/keyboard/respond`
+Do not add secrets to GitHub source files or the Android APK.
 
-Request:
-```json
-{
-  "prompt": "Text explicitly submitted by the user",
-  "instruction": "Rewrite this politely",
-  "model": "gpt-5.5"
-}
-```
+## Android app setup
 
-Success: `{ "text": "Generated text" }`
+In the AI Keyboard app, configure:
+- Backend URL: deployed Vercel HTTPS URL.
+- Supabase project URL.
+- Supabase anon/publishable key.
 
-## Required Vercel environment variables
+Then create an account or sign in. The app receives a Supabase access token and encrypts it at rest using Android Keystore AES-GCM. The keyboard sends that token as a Bearer token to the backend.
 
-- `OPENAI_API_KEY`: OpenAI project API key; keep it server-side only.
-- `APP_SESSION_SECRET`: long random secret used to verify short-lived app session JWTs.
+## Backend authentication
 
-The endpoint requires an Authorization Bearer token signed with HS256 using APP_SESSION_SECRET. Its claims must include `iss: "ai-keyboard"`, a non-empty `sub`, and a future `exp` (optional `nbf`). A login/session-issuer service is a separate milestone and must be built before the endpoint can serve signed-in users. Do not replace this with a hard-coded token inside the APK.
+`POST /v1/keyboard/respond` validates the bearer token by calling Supabase Auth's `GET /auth/v1/user` endpoint. Only then does it call OpenAI's Responses API. It does not trust client-supplied user IDs or unsigned JWT claims.
 
-## Safeguards
+## Privacy and safeguards
 
-- Only accepts POST and validates session JWT signatures.
-- Limits prompt length to 8,000 characters and instructions to 1,000.
-- Restricts the selected model to an allowlist; currently `gpt-5.5`.
-- Caps generated output at 1,000 tokens.
-- Sends `store: false` to the OpenAI Responses API.
-- Does not log prompt text or return raw upstream errors.
-- Production launch still needs durable per-user rate limiting, abuse monitoring, and a session issuer.
+- Only text explicitly submitted through an AI action is sent.
+- Password fields disable AI actions.
+- Prompt length capped at 8,000 characters; instruction length capped at 1,000.
+- OpenAI request uses `store: false`.
+- Prompts are not logged by this function.
+- Production launch still needs per-user rate limits, abuse controls, billing limits, and privacy policy/consent review.
 
-## OpenAI API
+## User setup still required
 
-Uses `POST https://api.openai.com/v1/responses`, with the server-side Bearer key, `instructions`, and `input`. See the official [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
+Create a Supabase project, configure email authentication, and add the project URL + anon key in the app. Deploy this repository as a Vercel Node.js project and configure the three environment variables above.
