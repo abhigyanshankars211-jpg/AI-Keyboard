@@ -10,7 +10,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Encrypts the Supabase session token using a key held by Android Keystore. */
+/** Encrypts the Firebase session token using a key held by Android Keystore. */
 class SecureTokenStore(context: Context) {
     private val prefs = context.getSharedPreferences("secure_ai_session", Context.MODE_PRIVATE)
     private val alias = "ai_keyboard_session_key"
