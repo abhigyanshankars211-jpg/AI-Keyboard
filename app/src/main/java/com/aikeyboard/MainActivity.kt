@@ -95,7 +95,7 @@ class MainActivity : Activity() {
         setupCard.addView(supabaseUrlInput, marginParams(bottom = 10))
         setupCard.addView(anonKeyInput, marginParams(bottom = 14))
 
-        val saveConfig = actionButton("Save connection settings", primary) {
+        val saveConfig = actionButton("Save connection settings", primary, Color.WHITE) {
             val backend = backendInput.text.toString().trim()
             val supabase = supabaseUrlInput.text.toString().trim()
             val anon = anonKeyInput.text.toString().trim()
@@ -125,7 +125,7 @@ class MainActivity : Activity() {
         accountCard.addView(emailInput, marginParams(bottom = 10))
         accountCard.addView(passwordInput, marginParams(bottom = 14))
 
-        val signIn = actionButton("Sign in", primary) { authenticate(createAccount = false) }
+        val signIn = actionButton("Sign in", primary, Color.WHITE) { authenticate(createAccount = false) }
         val signUp = actionButton("Create account", surface, primary) { authenticate(createAccount = true) }
         val signOut = actionButton("Sign out", surface, textMuted) {
             tokenStore.clear()
