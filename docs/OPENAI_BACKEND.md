@@ -34,3 +34,7 @@ Then create an account or sign in. The app receives a Supabase access token and 
 ## User setup still required
 
 Create a Supabase project, configure email authentication, and add the project URL + anon key in the app. Deploy this repository as a Vercel Node.js project and configure the three environment variables above.
+
+## Default model
+
+The backend and Android adapter currently request `gpt-6.2-astra`, which is listed in the official OpenAI Responses API model options. Model availability and account access can vary; if the API account does not have access, change the backend allowlist and app model together. See the [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
