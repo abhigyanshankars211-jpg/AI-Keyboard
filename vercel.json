@@ -1,9 +1,7 @@
 {
-  "version": 2,
-  "builds": [
-    {
-      "src": "api/v1/keyboard/respond.js",
-      "use": "@vercel/node"
+  "functions": {
+    "api/v1/keyboard/respond.js": {
+      "maxDuration": 60
     }
-  ]
+  }
 }
