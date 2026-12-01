@@ -13,7 +13,7 @@ import java.net.URL
  * to api.openai.com, so an OpenAI secret is never shipped inside the APK.
  *
  * Backend contract:
- * POST {backendUrl}/v1/keyboard/respond
+ * POST {backendUrl}/api/v1/keyboard/respond
  * { "prompt": "...", "instruction": "...", "model": "..." }
  * -> { "text": "..." }
  */
