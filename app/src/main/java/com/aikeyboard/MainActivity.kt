@@ -47,7 +47,7 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(28))
+            setPadding(dp(20), dp(24), dp(20), dp(76))
             setBackgroundColor(page)
         }
 
@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         val logo = TextView(this).apply {
             text = "AI"
             textSize = 20f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("Roboto", Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = rounded(primary, 16)
@@ -126,8 +126,8 @@ class MainActivity : Activity() {
         accountCard.addView(passwordInput, marginParams(bottom = 14))
 
         val signIn = actionButton("Sign in", primary, Color.WHITE) { authenticate(createAccount = false) }
-        val signUp = actionButton("Create account", surface, primary) { authenticate(createAccount = true) }
-        val signOut = actionButton("Sign out", surface, textMuted) {
+        val signUp = actionButton("Create account", Color.rgb(43, 49, 75), Color.WHITE) { authenticate(createAccount = true) }
+        val signOut = actionButton("Sign out", Color.rgb(35, 42, 61), textMuted) {
             tokenStore.clear()
             setStatus("Signed out. Your saved session was cleared.", false)
             Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show()
@@ -165,6 +165,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
+            setPadding(0, 0, 0, dp(28))
             setBackgroundColor(page)
             addView(content)
         }
