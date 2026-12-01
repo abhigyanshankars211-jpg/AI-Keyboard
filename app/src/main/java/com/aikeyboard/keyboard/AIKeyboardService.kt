@@ -1,8 +1,11 @@
 package com.aikeyboard.keyboard
 
+import android.app.AlertDialog
+import android.app.ProgressDialog
 import android.inputmethodservice.InputMethodService
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -14,7 +17,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.app.AlertDialog
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
@@ -30,6 +32,11 @@ class AIKeyboardService : InputMethodService() {
     private lateinit var keysContainer: LinearLayout
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private val panelColor = Color.rgb(25, 27, 40)
+    private val keyColor = Color.rgb(51, 56, 69)
+    private val specialColor = Color.rgb(66, 71, 105)
+    private val labelColor = Color.rgb(239, 241, 250)
+
     override fun onDestroy() {
         serviceScope.cancel()
         super.onDestroy()
@@ -38,20 +45,22 @@ class AIKeyboardService : InputMethodService() {
     override fun onCreateInputView(): View {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(4, 6, 4, 8)
-            setBackgroundColor(Color.rgb(24, 27, 33))
+            setPadding(dp(5), dp(5), dp(5), dp(7))
+            setBackgroundColor(panelColor)
         }
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        toolbar.addView(toolButton("AI") { showAiPrompt() }, weightedParams())
-        toolbar.addView(toolButton("Rewrite") { runWritingAction("Rewrite the selected text clearly and naturally.") }, weightedParams())
+        toolbar.addView(toolButton("✦ AI") { showAiPrompt() }, toolParams())
+        toolbar.addView(toolButton("Rewrite") {
+            runWritingAction("Rewrite the selected text clearly and naturally.")
+        }, toolParams())
         toolbar.addView(toolButton("🎙") {
-            Toast.makeText(this, "Voice input is coming soon.", Toast.LENGTH_SHORT).show()
-        }, weightedParams())
-        panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+            Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show()
+        }, toolParams())
+        panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
 
         keysContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(keysContainer)
@@ -78,11 +87,7 @@ class AIKeyboardService : InputMethodService() {
             return
         }
         val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
-        if (selected.isBlank()) {
-            showAiPrompt(instruction)
-            return
-        }
-        requestAi(selected, instruction)
+        if (selected.isBlank()) showAiPrompt(instruction) else requestAi(selected, instruction)
     }
 
     private fun showAiPrompt(defaultInstruction: String = "Help me write or improve this text. Return the result only.") {
@@ -105,30 +110,28 @@ class AIKeyboardService : InputMethodService() {
             addView(TextView(this@AIKeyboardService).apply {
                 text = "Only the text you submit here is sent to AI."
                 textSize = 12f
-                setTextColor(Color.LTGRAY)
+                setTextColor(Color.DKGRAY)
             })
             addView(input)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Ask OpenAI")
             .setView(wrapper)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Generate", null)
-            .create().also { dialog ->
-                dialog.setOnShowListener {
-                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val prompt = input.text.toString().trim()
-                        if (prompt.isBlank()) {
-                            input.error = "Enter text first"
-                        } else {
-                            dialog.dismiss()
-                            requestAi(prompt, defaultInstruction)
-                        }
-                    }
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val prompt = input.text.toString().trim()
+                if (prompt.isBlank()) input.error = "Enter text first"
+                else {
+                    dialog.dismiss()
+                    requestAi(prompt, defaultInstruction)
                 }
-                dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
-                dialog.show()
             }
+        }
+        dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+        dialog.show()
     }
 
     private fun requestAi(prompt: String, instruction: String) {
@@ -140,7 +143,7 @@ class AIKeyboardService : InputMethodService() {
             return
         }
 
-        val loading = android.app.ProgressDialog(this).apply {
+        val loading = ProgressDialog(this).apply {
             setMessage("Connecting to OpenAI…")
             setCancelable(false)
             window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
@@ -166,27 +169,26 @@ class AIKeyboardService : InputMethodService() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val scroll = ScrollView(this).apply { addView(output) }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("OpenAI result")
             .setView(scroll)
             .setNegativeButton("Close", null)
             .setNeutralButton("Copy", null)
             .setPositiveButton("Insert", null)
-            .create().also { dialog ->
-                dialog.setOnShowListener {
-                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        currentInputConnection?.commitText(text, 1)
-                        dialog.dismiss()
-                    }
-                    dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AI response", text))
-                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
-                dialog.show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                currentInputConnection?.commitText(text, 1)
+                dialog.dismiss()
             }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AI response", text))
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+        dialog.show()
     }
 
     private fun renderKeys() {
@@ -203,34 +205,48 @@ class AIKeyboardService : InputMethodService() {
                 gravity = Gravity.CENTER
             }
             if (index == 2 && !symbols) {
-                line.addView(keyButton("⇧") { shifted = !shifted; renderKeys() }, keyParams(1.25f))
+                line.addView(keyButton("⬆", special = true) {
+                    shifted = !shifted
+                    renderKeys()
+                }, keyParams(1.35f))
             }
             row.forEach { character ->
-                val label = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
-                line.addView(keyButton(label) { commit(label) }, keyParams(1f))
+                val keyLabel = if (shifted && !symbols) character.uppercaseChar().toString()
+                    else character.toString()
+                line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
             }
             if (index == 2 && !symbols) {
-                line.addView(keyButton("⌫") { currentInputConnection?.deleteSurroundingText(1, 0) }, keyParams(1.25f))
+                line.addView(keyButton("⌫", special = true) {
+                    currentInputConnection?.deleteSurroundingText(1, 0)
+                }, keyParams(1.35f))
             }
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
         }
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        bottom.addView(keyButton(if (symbols) "ABC" else "?123") {
+        bottom.addView(keyButton(if (symbols) "ABC" else "?123", special = true) {
             symbols = !symbols
+            shifted = false
             renderKeys()
-        }, keyParams(1.35f))
-        bottom.addView(keyButton(",") { commit(",") }, keyParams(0.8f))
-        bottom.addView(keyButton("English") { }, keyParams(1f))
-        bottom.addView(keyButton("space") { currentInputConnection?.commitText(" ", 1) }, keyParams(4f))
-        bottom.addView(keyButton(".") { commit(".") }, keyParams(0.8f))
-        bottom.addView(keyButton("↵") {
-            currentInputConnection?.performEditorAction(currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED)
-        }, keyParams(1.1f))
-        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(50))
+        }, keyParams(1.45f))
+        bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
+        bottom.addView(keyButton("☻", special = false) { commit("😊") }, keyParams(0.95f))
+        bottom.addView(keyButton("", special = false) {
+            currentInputConnection?.commitText(" ", 1)
+        }, keyParams(4.1f))
+        bottom.addView(keyButton(".", special = true) { commit(".") }, keyParams(0.78f))
+        bottom.addView(keyButton("↵", special = true) {
+            val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+                ?: EditorInfo.IME_ACTION_UNSPECIFIED
+            if (action != EditorInfo.IME_ACTION_UNSPECIFIED &&
+                currentInputConnection?.performEditorAction(action) == true
+            ) return@keyButton
+            currentInputConnection?.commitText("\n", 1)
+        }, keyParams(1.3f))
+        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
 
     private fun commit(value: String) {
@@ -241,31 +257,47 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun toolButton(label: String, action: () -> Unit) = keyButton(label, action)
+    private fun toolButton(label: String, action: () -> Unit) =
+        keyButton(label, special = false, action = action).apply {
+            textSize = 13f
+            background = roundedKey(Color.TRANSPARENT, 0)
+        }
 
-    private fun keyButton(label: String, action: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(54, 61, 72))
-            setPadding(0, 0, 0, 0)
-            minWidth = 0
-            minimumWidth = 0
-            minimumHeight = 0
-            setOnClickListener { action() }
+    private fun keyButton(
+        label: String,
+        special: Boolean = false,
+        action: () -> Unit
+    ): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = if (label.length == 1) 22f else 13f
+        setTextColor(labelColor)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        background = roundedKey(if (special) specialColor else keyColor, 10)
+        setPadding(0, 0, 0, 0)
+        minWidth = 0
+        minimumWidth = 0
+        minimumHeight = 0
+        stateListAnimator = null
+        insetTop = 0
+        insetBottom = 0
+        setOnClickListener { action() }
+    }
+
+    private fun roundedKey(color: Int, radius: Int) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
         }
 
     private fun keyParams(weight: Float) =
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
-            setMargins(dp(2), dp(2), dp(2), dp(2))
+            setMargins(dp(2), dp(3), dp(2), dp(3))
         }
 
-    private fun weightedParams() =
+    private fun toolParams() =
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-            setMargins(dp(3), 0, dp(3), 0)
+            setMargins(dp(3), dp(1), dp(3), dp(1))
         }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
