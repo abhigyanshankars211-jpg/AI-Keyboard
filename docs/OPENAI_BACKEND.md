@@ -6,6 +6,7 @@ Set these in the Vercel project settings (server-side only):
 - `OPENAI_API_KEY`: OpenAI project API key.
 - `SUPABASE_URL`: Supabase project URL, for example `https://PROJECT_REF.supabase.co`.
 - `SUPABASE_ANON_KEY`: Supabase publishable/anon key. This is designed for client use; never use a service-role key in the app.
+- `OPENAI_MODEL` (optional): `gpt-6.2-sol` by default; may be set to `gpt-6.2-astra` or `gpt-6-luna`.
 
 Do not add secrets to GitHub source files or the Android APK.
 
@@ -20,7 +21,7 @@ Then create an account or sign in. The app receives a Supabase access token and 
 
 ## Backend authentication
 
-`POST /v1/keyboard/respond` validates the bearer token by calling Supabase Auth's `GET /auth/v1/user` endpoint. Only then does it call OpenAI's Responses API. It does not trust client-supplied user IDs or unsigned JWT claims.
+`POST /api/v1/keyboard/respond` validates the bearer token by calling Supabase Auth's `GET /auth/v1/user` endpoint. Only then does it call OpenAI's Responses API. It does not trust client-supplied user IDs or unsigned JWT claims.
 
 ## Privacy and safeguards
 
@@ -37,4 +38,4 @@ Create a Supabase project, configure email authentication, and add the project U
 
 ## Default model
 
-The backend and Android adapter currently request `gpt-6.2-astra`, which is listed in the official OpenAI Responses API model options. Model availability and account access can vary; if the API account does not have access, change the backend allowlist and app model together. See the [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
+The backend defaults to `gpt-6.2-sol`, a lower-cost everyday model, and keeps model selection on the server. Set `OPENAI_MODEL` to `gpt-6.2-astra` or `gpt-6-luna` if desired and available to the API project. See the [Responses API reference](https://developers.openai.com/api/reference/resources/responses/methods/create).
