@@ -1,12 +1,16 @@
 package com.aikeyboard
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
-import android.view.inputmethod.InputMethodManager
-import android.content.Context
 import android.text.InputType
+import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -23,104 +27,149 @@ class MainActivity : Activity() {
     private lateinit var emailInput: EditText
     private lateinit var passwordInput: EditText
     private lateinit var status: TextView
+
     private val prefs by lazy { getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE) }
     private val tokenStore by lazy { SecureTokenStore(this) }
 
+    private val page = Color.rgb(10, 14, 25)
+    private val surface = Color.rgb(20, 27, 44)
+    private val fieldSurface = Color.rgb(13, 19, 33)
+    private val primary = Color.rgb(116, 103, 255)
+    private val accent = Color.rgb(63, 205, 180)
+    private val textMain = Color.rgb(244, 246, 252)
+    private val textMuted = Color.rgb(158, 169, 190)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = page
+        window.navigationBarColor = page
+        window.decorView.systemUiVisibility = 0
 
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 32, 28, 28)
+            setPadding(dp(20), dp(24), dp(20), dp(28))
+            setBackgroundColor(page)
         }
-        val title = TextView(this).apply {
-            text = "AI Keyboard"
-            textSize = 28f
+
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val description = TextView(this).apply {
-            text = "Your keyboard. Every AI. One place.\nEnable the keyboard, connect your backend and sign in."
-            textSize = 15f
-            setPadding(0, 12, 0, 18)
+        val logo = TextView(this).apply {
+            text = "AI"
+            textSize = 20f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = rounded(primary, 16)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         }
-        backendInput = field("Backend URL (https://your-app.vercel.app)", InputType.TYPE_TEXT_VARIATION_URI)
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brand.addView(label("AI Keyboard", 22f, textMain, true))
+        brand.addView(label("SMART TYPING • POWERED BY AI", 10f, accent, true))
+        brandRow.addView(logo)
+        brandRow.addView(brand)
+        content.addView(brandRow)
+
+        content.addView(label(
+            "Your keyboard. Every AI. One place.",
+            16f, textMuted, false
+        ), marginParams(top = 18, bottom = 18))
+
+        val setupCard = card()
+        setupCard.addView(sectionTitle("CONNECT YOUR AI"))
+        setupCard.addView(label("Add your deployed backend and Supabase project details.", 13f, textMuted, false),
+            marginParams(top = 5, bottom = 14))
+
+        backendInput = field("Backend URL  •  https://your-app.vercel.app", InputType.TYPE_TEXT_VARIATION_URI)
         backendInput.setText(prefs.getString("backend_url", ""))
         supabaseUrlInput = field("Supabase project URL", InputType.TYPE_TEXT_VARIATION_URI)
         supabaseUrlInput.setText(prefs.getString("supabase_url", ""))
         anonKeyInput = field("Supabase publishable / anon key", InputType.TYPE_CLASS_TEXT)
         anonKeyInput.setText(prefs.getString("supabase_anon_key", ""))
 
-        val saveConfig = Button(this).apply {
-            text = "Save connection settings"
-            setOnClickListener {
-                val backend = backendInput.text.toString().trim()
-                val supabase = supabaseUrlInput.text.toString().trim()
-                val anon = anonKeyInput.text.toString().trim()
-                if (!backend.startsWith("https://")) {
-                    backendInput.error = "Enter an HTTPS backend URL"
-                    return@setOnClickListener
-                }
-                if (!supabase.startsWith("https://") || anon.isBlank()) {
-                    supabaseUrlInput.error = "Enter Supabase HTTPS URL and public anon key"
-                    return@setOnClickListener
-                }
-                prefs.edit().putString("backend_url", backend)
-                    .putString("supabase_url", supabase)
-                    .putString("supabase_anon_key", anon).apply()
-                status.text = "Connection settings saved."
-            }
-        }
+        setupCard.addView(backendInput, marginParams(bottom = 10))
+        setupCard.addView(supabaseUrlInput, marginParams(bottom = 10))
+        setupCard.addView(anonKeyInput, marginParams(bottom = 14))
 
-        val authTitle = TextView(this).apply {
-            text = "AI Keyboard account"
-            textSize = 20f
-            setPadding(0, 22, 0, 8)
+        val saveConfig = actionButton("Save connection settings", primary) {
+            val backend = backendInput.text.toString().trim()
+            val supabase = supabaseUrlInput.text.toString().trim()
+            val anon = anonKeyInput.text.toString().trim()
+            if (!backend.startsWith("https://")) {
+                backendInput.error = "Enter a secure HTTPS backend URL"
+                return@actionButton
+            }
+            if (!supabase.startsWith("https://") || anon.isBlank()) {
+                supabaseUrlInput.error = "Enter Supabase HTTPS URL and public key"
+                return@actionButton
+            }
+            prefs.edit().putString("backend_url", backend)
+                .putString("supabase_url", supabase)
+                .putString("supabase_anon_key", anon).apply()
+            setStatus("Connection settings saved on this device.", true)
         }
+        setupCard.addView(saveConfig)
+        content.addView(setupCard, marginParams(bottom = 16))
+
+        val accountCard = card()
+        accountCard.addView(sectionTitle("YOUR ACCOUNT"))
+        accountCard.addView(label("Sign in or create an account to use AI features.", 13f, textMuted, false),
+            marginParams(top = 5, bottom = 14))
+
         emailInput = field("Email address", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-        passwordInput = field("Password (minimum 8 characters)", InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        status = TextView(this).apply {
-            text = if (tokenStore.read().isNullOrBlank()) "Not signed in" else "Signed in on this device"
-            setPadding(0, 12, 0, 12)
-        }
-        val signIn = Button(this).apply {
-            text = "Sign in"
-            setOnClickListener { authenticate(createAccount = false) }
-        }
-        val signUp = Button(this).apply {
-            text = "Create account"
-            setOnClickListener { authenticate(createAccount = true) }
-        }
-        val signOut = Button(this).apply {
-            text = "Sign out"
-            setOnClickListener {
-                tokenStore.clear()
-                status.text = "Signed out."
-                Toast.makeText(this@MainActivity, "Session removed from this device.", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val enable = Button(this).apply {
-            text = "Enable AI Keyboard"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-        }
-        val select = Button(this).apply {
-            text = "Choose AI Keyboard"
-            setOnClickListener {
-                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.showInputMethodPicker()
-            }
-        }
+        passwordInput = field("Password  •  minimum 8 characters", InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        accountCard.addView(emailInput, marginParams(bottom = 10))
+        accountCard.addView(passwordInput, marginParams(bottom = 14))
 
-        listOf(title, description, backendInput, supabaseUrlInput, anonKeyInput, saveConfig,
-            authTitle, emailInput, passwordInput, signIn, signUp, signOut, status, enable, select)
-            .forEach { root.addView(it) }
-        setContentView(ScrollView(this).apply { addView(root) })
+        val signIn = actionButton("Sign in", primary) { authenticate(createAccount = false) }
+        val signUp = actionButton("Create account", surface, primary) { authenticate(createAccount = true) }
+        val signOut = actionButton("Sign out", surface, textMuted) {
+            tokenStore.clear()
+            setStatus("Signed out. Your saved session was cleared.", false)
+            Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show()
+        }
+        accountCard.addView(signIn, marginParams(bottom = 9))
+        accountCard.addView(signUp, marginParams(bottom = 9))
+        accountCard.addView(signOut, marginParams(bottom = 12))
+
+        status = label(
+            if (tokenStore.read().isNullOrBlank()) "●  Not signed in" else "●  Signed in on this device",
+            12f, textMuted, false
+        )
+        status.setPadding(dp(12), dp(11), dp(12), dp(11))
+        status.background = rounded(fieldSurface, 12)
+        accountCard.addView(status)
+        content.addView(accountCard, marginParams(bottom = 16))
+
+        val keyboardCard = card()
+        keyboardCard.addView(sectionTitle("ENABLE YOUR KEYBOARD"))
+        keyboardCard.addView(label("Activate AI Keyboard in Android settings, then select it as your current keyboard.", 13f, textMuted, false),
+            marginParams(top = 5, bottom = 14))
+        keyboardCard.addView(actionButton("Enable AI Keyboard", accent, Color.rgb(8, 24, 30)) {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }, marginParams(bottom = 9))
+        keyboardCard.addView(actionButton("Choose AI Keyboard", surface, textMain) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showInputMethodPicker()
+        })
+        content.addView(keyboardCard)
+
+        val footer = label("Your keystrokes are not sent to AI automatically. Only text you submit to an AI action is shared.", 11f, textMuted, false)
+        footer.gravity = Gravity.CENTER
+        content.addView(footer, marginParams(top = 18))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(page)
+            addView(content)
+        }
+        setContentView(scroll)
     }
-
-    private fun field(hintText: String, variation: Int): EditText =
-        EditText(this).apply {
-            hint = hintText
-            inputType = InputType.TYPE_CLASS_TEXT or variation
-            setSingleLine(true)
-        }
 
     private fun authenticate(createAccount: Boolean) {
         val supabaseUrl = supabaseUrlInput.text.toString().trim()
@@ -128,7 +177,8 @@ class MainActivity : Activity() {
         val email = emailInput.text.toString().trim()
         val password = passwordInput.text.toString()
         if (!supabaseUrl.startsWith("https://") || anonKey.isBlank()) {
-            status.text = "Save your Supabase project settings first."
+            setStatus("Save your Supabase project settings first.", false)
+            supabaseUrlInput.error = "Supabase settings required"
             return
         }
         if (email.isBlank() || !email.contains("@")) {
@@ -139,7 +189,7 @@ class MainActivity : Activity() {
             passwordInput.error = "Use at least 8 characters"
             return
         }
-        status.text = if (createAccount) "Creating account…" else "Signing in…"
+        setStatus(if (createAccount) "Creating your account…" else "Signing in…", false)
         thread {
             val result = SupabaseAuthClient(supabaseUrl, anonKey).let {
                 if (createAccount) it.signUp(email, password) else it.signIn(email, password)
@@ -148,12 +198,85 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (result.success && !result.accessToken.isNullOrBlank()) {
                     tokenStore.save(result.accessToken)
-                    status.text = "Signed in successfully. Your AI Keyboard account is connected."
                     passwordInput.text.clear()
+                    setStatus("Signed in successfully. Your account is connected.", true)
                 } else {
-                    status.text = result.message ?: "Authentication did not complete."
+                    setStatus(result.message ?: "Authentication did not complete.", false)
                 }
             }
         }
     }
+
+    private fun setStatus(message: String, success: Boolean) {
+        status.text = (if (success) "●  " else "•  ") + message
+        status.setTextColor(if (success) accent else textMuted)
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(17), dp(16), dp(16))
+        background = rounded(surface, 20)
+    }
+
+    private fun sectionTitle(value: String) =
+        label(value, 11f, accent, true)
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            includeFontPadding = false
+        }
+
+    private fun field(hintText: String, variation: Int) =
+        EditText(this).apply {
+            hint = hintText
+            textSize = 14f
+            setTextColor(textMain)
+            setHintTextColor(textMuted)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            inputType = InputType.TYPE_CLASS_TEXT or variation
+            setSingleLine(true)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(fieldSurface, 12, Color.rgb(48, 59, 82))
+            minimumHeight = dp(50)
+        }
+
+    private fun actionButton(
+        title: String,
+        backgroundColor: Int,
+        foregroundColor: Int,
+        action: () -> Unit
+    ) = Button(this).apply {
+        text = title
+        isAllCaps = false
+        textSize = 14f
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        setTextColor(foregroundColor)
+        background = rounded(backgroundColor, 13)
+        stateListAnimator = null
+        minimumHeight = dp(50)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        setOnClickListener { action() }
+    }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    private fun marginParams(top: Int = 0, bottom: Int = 0) =
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(top)
+            bottomMargin = dp(bottom)
+        }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
