@@ -221,7 +221,11 @@ class AIKeyboardService : InputMethodService() {
 
     private fun renderKeys() {
         keysContainer.removeAllViews()
-        val rows = if (symbols) listOf("1234567890", "@#$%&*-+()", "!?/;:\\"'.,") else listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+        val rows = if (symbols) {
+            listOf("1234567890", "@#$%&*-+()", """!?/;:"'.,""")
+        } else {
+            listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+        }
         rows.forEachIndexed { index, row ->
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
