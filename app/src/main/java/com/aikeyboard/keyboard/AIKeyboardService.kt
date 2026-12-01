@@ -279,8 +279,6 @@ class AIKeyboardService : InputMethodService() {
         minimumWidth = 0
         minimumHeight = 0
         stateListAnimator = null
-        insetTop = 0
-        insetBottom = 0
         setOnClickListener { action() }
     }
 
