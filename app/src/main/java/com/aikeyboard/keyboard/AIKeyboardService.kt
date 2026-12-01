@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -55,19 +56,41 @@ class AIKeyboardService : InputMethodService() {
             }
         }
 
+        val toolbarActions = listOf<() -> Unit>(
+            { showAiPrompt() },
+            { runWritingAction("Rewrite the selected text clearly and naturally.") },
+            { Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show() }
+        )
+        val toolbarLabels = listOf("✦ AI", "Rewrite", "🎙")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            isClickable = false
+            isClickable = true
             isFocusable = false
+            toolbarLabels.forEach { label ->
+                addView(TextView(this@AIKeyboardService).apply {
+                    text = label
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(labelColor)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    background = roundedKey(specialColor, 10)
+                    isClickable = false
+                    isFocusable = false
+                }, toolParams())
+            }
+            // Handle taps at the toolbar parent level. This avoids IME child-button
+            // touch dispatch differences seen on some Android keyboard implementations.
+            setOnTouchListener { view, event ->
+                if (event.action == MotionEvent.ACTION_UP) {
+                    val segmentWidth = view.width.toFloat() / toolbarActions.size
+                    val index = (event.x / segmentWidth).toInt().coerceIn(0, toolbarActions.lastIndex)
+                    toolbarActions[index].invoke()
+                    view.performClick()
+                }
+                true
+            }
         }
-        toolbar.addView(toolButton("✦ AI") { showAiPrompt() }, toolParams())
-        toolbar.addView(toolButton("Rewrite") {
-            runWritingAction("Rewrite the selected text clearly and naturally.")
-        }, toolParams())
-        toolbar.addView(toolButton("🎙") {
-            Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show()
-        }, toolParams())
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
 
         keysContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
