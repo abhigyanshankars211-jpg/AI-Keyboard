@@ -85,9 +85,9 @@ class MainActivity : Activity() {
 
         backendInput = field("Backend URL  •  https://ai-keyboard-opal.vercel.app", InputType.TYPE_TEXT_VARIATION_URI)
         val savedBackendUrl = prefs.getString("backend_url", null)
-        val productionBackendUrl = "https://ai-keyboard-abhigyanshankars211-jpg.vercel.app"
+        val productionBackendUrl = "https://ai-keyboard-opal.vercel.app"
         val effectiveBackendUrl = if (savedBackendUrl.isNullOrBlank() ||
-            savedBackendUrl.contains("ai-keyboard-opal.vercel.app")) {
+            (savedBackendUrl.contains("ai-keyboard-opal.vercel.app") || savedBackendUrl.contains("ai-keyboard-abhigyanshankars211-jpg.vercel.app"))) {
             productionBackendUrl
         } else savedBackendUrl
         backendInput.setText(effectiveBackendUrl)
