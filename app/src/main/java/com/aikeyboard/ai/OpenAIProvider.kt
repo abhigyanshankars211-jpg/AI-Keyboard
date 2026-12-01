@@ -36,7 +36,7 @@ class OpenAIProvider(
 
         var connection: HttpURLConnection? = null
         try {
-            val endpoint = backendUrl.trimEnd('/') + "/v1/keyboard/respond"
+            val endpoint = backendUrl.trimEnd('/') + "/api/v1/keyboard/respond"
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
