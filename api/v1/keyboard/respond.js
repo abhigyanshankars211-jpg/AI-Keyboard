@@ -11,9 +11,8 @@ module.exports = async function handler(req, res) {
   }
 
   const openAiKey = process.env.OPENAI_API_KEY;
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
-  if (!openAiKey || !supabaseUrl || !supabaseAnonKey) {
+  const firebaseApiKey = process.env.FIREBASE_WEB_API_KEY;
+  if (!openAiKey || !firebaseApiKey) {
     return send(res, 503, { error: "AI service is not configured yet." });
   }
 
@@ -22,13 +21,17 @@ module.exports = async function handler(req, res) {
   if (!accessToken) return send(res, 401, { error: "Please sign in to use AI features." });
 
   try {
-    // Validate the access token with Supabase Auth instead of trusting client claims.
-    const identity = await fetch(supabaseUrl.replace(/\/$/, "") + "/auth/v1/user", {
-      headers: { "apikey": supabaseAnonKey, "Authorization": "Bearer " + accessToken }
+    // Validate the Firebase ID token with Firebase Authentication. Do not trust
+    // client-supplied user IDs or decode an unsigned JWT locally.
+    const identity = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(firebaseApiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: accessToken })
     });
     if (!identity.ok) return send(res, 401, { error: "Your session has expired. Please sign in again." });
-    const user = await identity.json();
-    if (!user || !user.id) return send(res, 401, { error: "Invalid account session." });
+    const identityData = await identity.json();
+    const user = identityData && Array.isArray(identityData.users) ? identityData.users[0] : null;
+    if (!user || !user.localId) return send(res, 401, { error: "Invalid account session." });
 
     const { prompt, instruction, model } = req.body || {};
     if (typeof prompt !== "string" || !prompt.trim()) {
