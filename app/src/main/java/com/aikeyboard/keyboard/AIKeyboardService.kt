@@ -134,9 +134,9 @@ class AIKeyboardService : InputMethodService() {
     private fun requestAi(prompt: String, instruction: String) {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
-        val token = prefs.getString("session_token", "").orEmpty()
+        val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
         if (backendUrl.isBlank() || token.isBlank()) {
-            Toast.makeText(this, "Set your backend URL and session token in AI Keyboard settings first.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Configure the backend and sign in from the AI Keyboard app first.", Toast.LENGTH_LONG).show()
             return
         }
 
