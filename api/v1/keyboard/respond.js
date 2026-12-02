@@ -4,17 +4,39 @@ function send(res, status, payload) {
   return res.status(status).json(payload);
 }
 
+function extractAssistantText(data) {
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) {
+    return content
+      .filter(part => part && (part.type === "text" || part.type === "output_text"))
+      .map(part => typeof part.text === "string" ? part.text : "")
+      .join("\n")
+      .trim();
+  }
+  return "";
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return send(res, 405, { error: "Method not allowed." });
   }
 
-  const openAiKey = process.env.OPENAI_API_KEY;
+  const freeLlmBaseUrl = (process.env.FREELLMAPI_BASE_URL || "").trim().replace(/\/+$/, "");
+  const freeLlmApiKey = process.env.FREELLMAPI_API_KEY;
   const firebaseApiKey = process.env.FIREBASE_WEB_API_KEY;
-  if (!openAiKey || !firebaseApiKey) {
-    return send(res, 503, { error: "AI service is not configured. Check OPENAI_API_KEY and FIREBASE_WEB_API_KEY in Vercel." });
+
+  if (!freeLlmBaseUrl || !freeLlmApiKey || !firebaseApiKey) {
+    return send(res, 503, {
+      error: "AI service is not configured. Add FREELLMAPI_BASE_URL, FREELLMAPI_API_KEY and FIREBASE_WEB_API_KEY in Vercel."
+    });
   }
+
+  // FreeLLMAPI exposes an OpenAI-compatible API under /v1.
+  const chatCompletionsUrl = freeLlmBaseUrl.endsWith("/v1")
+    ? freeLlmBaseUrl + "/chat/completions"
+    : freeLlmBaseUrl + "/v1/chat/completions";
 
   const auth = req.headers.authorization || "";
   const accessToken = auth.startsWith("Bearer ") ? auth.slice(7) : "";
@@ -39,27 +61,29 @@ module.exports = async function handler(req, res) {
     if (typeof prompt !== "string" || !prompt.trim()) {
       return send(res, 400, { error: "Please enter some text first." });
     }
-    if (prompt.length > 12000) {
+    if (prompt.length > 8000) {
       return send(res, 413, { error: "Text is too long. Please shorten it and try again." });
     }
 
     const safeInstruction = typeof instruction === "string" && instruction.trim()
-      ? instruction.trim().slice(0, 2000)
+      ? instruction.trim().slice(0, 1000)
       : "You are a helpful writing assistant. Follow the user's request and return only the useful result.";
-    const model = process.env.OPENAI_MODEL || "gpt-4.1-mini";
 
-    const upstream = await fetch("https://api.openai.com/v1/responses", {
+    const model = (process.env.FREELLMAPI_MODEL || "auto").trim();
+    const upstream = await fetch(chatCompletionsUrl, {
       method: "POST",
       headers: {
-        "Authorization": "Bearer " + openAiKey,
+        "Authorization": "Bearer " + freeLlmApiKey,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
         model,
-        instructions: safeInstruction,
-        input: prompt.trim(),
-        max_output_tokens: 1200,
-        store: false
+        messages: [
+          { role: "system", content: safeInstruction },
+          { role: "user", content: prompt.trim() }
+        ],
+        max_tokens: 1200,
+        stream: false
       }),
       signal: AbortSignal.timeout(45000)
     });
@@ -68,24 +92,19 @@ module.exports = async function handler(req, res) {
     if (!upstream.ok) {
       const detail = data && data.error && typeof data.error.message === "string"
         ? data.error.message.slice(0, 400)
-        : "The AI service could not complete the request.";
+        : "The FreeLLMAPI service could not complete the request.";
       return send(res, upstream.status === 429 ? 429 : 502, { error: detail });
     }
 
-    let outputText = typeof data.output_text === "string" ? data.output_text : "";
-    if (!outputText && Array.isArray(data.output)) {
-      outputText = data.output
-        .filter(item => item && item.type === "message" && item.role === "assistant")
-        .flatMap(item => Array.isArray(item.content) ? item.content : [])
-        .filter(part => part && part.type === "output_text")
-        .map(part => typeof part.text === "string" ? part.text : "")
-        .join("\n");
-    }
+    const outputText = extractAssistantText(data);
+    if (!outputText) return send(res, 502, { error: "FreeLLMAPI returned no text." });
 
-    outputText = outputText.trim();
-    if (!outputText) return send(res, 502, { error: "The AI service returned no text." });
-    return send(res, 200, { text: outputText });
+    return send(res, 200, {
+      text: outputText,
+      provider: "freellmapi",
+      model: data.model || model
+    });
   } catch (_) {
-    return send(res, 502, { error: "Could not reach the AI service. Please try again." });
+    return send(res, 502, { error: "Could not reach FreeLLMAPI. Please try again." });
   }
 };
