@@ -26,19 +26,15 @@ Every push to `main` triggers **Android CI**. When the workflow succeeds, downlo
 
 The initial keyboard does not send typed text to any AI service and does not store keystrokes. AI actions send only explicitly submitted text to the configured secure backend.
 
-## Planned
-
-- AI chat and writing assistant
-- OpenAI, Gemini, Claude, DeepSeek, Mistral and compatible providers
-- Explicit user-submitted text only
-- Voice input and optional spoken responses
-- Secure backend and provider credential management
-
-
-## Firebase Authentication setup
+## Firebase and backend setup
 
 1. Create a Firebase project and add a Web app in Project settings.
 2. Enable Authentication → Sign-in method → Email/Password.
 3. Copy the Web API key from Project settings → General → Your apps.
 4. Save the Vercel backend URL and Firebase Web API key in the Android app.
-5. Add `OPENAI_API_KEY` and `FIREBASE_WEB_API_KEY` to the Vercel project's Production environment and redeploy.
+5. In Vercel, configure one provider setup:
+   - Recommended: `FREELLMAPI_BASE_URL`, `FREELLMAPI_API_KEY`, and optional `FREELLMAPI_MODEL` (defaults to `auto`).
+   - Existing setup: `OPENAI_API_KEY` and optional `OPENAI_MODEL` (defaults to `gpt-4.1-mini`).
+6. Also set `FIREBASE_WEB_API_KEY` in Vercel and redeploy.
+
+Provider keys must remain in Vercel environment variables and must never be added to the Android APK or committed to GitHub.

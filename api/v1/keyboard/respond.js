@@ -4,16 +4,40 @@ function send(res, status, payload) {
   return res.status(status).json(payload);
 }
 
+function extractAssistantText(data) {
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content.trim();
+  if (Array.isArray(content)) {
+    return content
+      .filter(part => part && (part.type === "text" || part.type === "output_text"))
+      .map(part => typeof part.text === "string" ? part.text : "")
+      .join("\n")
+      .trim();
+  }
+  return "";
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return send(res, 405, { error: "Method not allowed." });
   }
 
-  const openAiKey = process.env.OPENAI_API_KEY;
-  const firebaseApiKey = process.env.FIREBASE_WEB_API_KEY;
-  if (!openAiKey || !firebaseApiKey) {
-    return send(res, 503, { error: "AI service is not configured. Check OPENAI_API_KEY and FIREBASE_WEB_API_KEY in Vercel." });
+  const firebaseApiKey = (process.env.FIREBASE_WEB_API_KEY || "").trim();
+  const freeLlmBaseUrl = (process.env.FREELLMAPI_BASE_URL || "").trim().replace(/\/+$/, "");
+  const freeLlmApiKey = (process.env.FREELLMAPI_API_KEY || "").trim();
+  const openAiApiKey = (process.env.OPENAI_API_KEY || "").trim();
+
+  if (!firebaseApiKey) {
+    return send(res, 503, { error: "AI service is not configured. Add FIREBASE_WEB_API_KEY in Vercel." });
+  }
+
+  const useFreeLlm = Boolean(freeLlmBaseUrl && freeLlmApiKey);
+  const useOpenAi = Boolean(openAiApiKey);
+  if (!useFreeLlm && !useOpenAi) {
+    return send(res, 503, {
+      error: "AI service is not configured. Add FREELLMAPI_BASE_URL and FREELLMAPI_API_KEY, or OPENAI_API_KEY, in Vercel."
+    });
   }
 
   const auth = req.headers.authorization || "";
@@ -31,6 +55,7 @@ module.exports = async function handler(req, res) {
       }
     );
     if (!identity.ok) return send(res, 401, { error: "Your session has expired. Please sign in again." });
+
     const identityData = await identity.json();
     const user = identityData && Array.isArray(identityData.users) ? identityData.users[0] : null;
     if (!user || !user.localId) return send(res, 401, { error: "Invalid account session." });
@@ -39,19 +64,58 @@ module.exports = async function handler(req, res) {
     if (typeof prompt !== "string" || !prompt.trim()) {
       return send(res, 400, { error: "Please enter some text first." });
     }
-    if (prompt.length > 12000) {
+    if (prompt.length > 8000) {
       return send(res, 413, { error: "Text is too long. Please shorten it and try again." });
     }
 
     const safeInstruction = typeof instruction === "string" && instruction.trim()
-      ? instruction.trim().slice(0, 2000)
+      ? instruction.trim().slice(0, 1000)
       : "You are a helpful writing assistant. Follow the user's request and return only the useful result.";
-    const model = process.env.OPENAI_MODEL || "gpt-4.1-mini";
 
-    const upstream = await fetch("https://api.openai.com/v1/responses", {
+    let upstream;
+    let provider;
+
+    if (useFreeLlm) {
+      provider = "freellmapi";
+      const chatCompletionsUrl = freeLlmBaseUrl.endsWith("/v1")
+        ? freeLlmBaseUrl + "/chat/completions"
+        : freeLlmBaseUrl + "/v1/chat/completions";
+      const model = (process.env.FREELLMAPI_MODEL || "auto").trim();
+      upstream = await fetch(chatCompletionsUrl, {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + freeLlmApiKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: safeInstruction },
+            { role: "user", content: prompt.trim() }
+          ],
+          max_tokens: 1200,
+          stream: false
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+
+      const data = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        const detail = data?.error?.message || "The FreeLLMAPI service could not complete the request.";
+        return send(res, upstream.status === 429 ? 429 : 502, { error: detail.slice(0, 400) });
+      }
+
+      const outputText = extractAssistantText(data);
+      if (!outputText) return send(res, 502, { error: "FreeLLMAPI returned no text." });
+      return send(res, 200, { text: outputText, provider, model: data.model || model });
+    }
+
+    provider = "openai";
+    const model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
+    upstream = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
-        "Authorization": "Bearer " + openAiKey,
+        "Authorization": "Bearer " + openAiApiKey,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
@@ -66,25 +130,23 @@ module.exports = async function handler(req, res) {
 
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      const detail = data && data.error && typeof data.error.message === "string"
-        ? data.error.message.slice(0, 400)
-        : "The AI service could not complete the request.";
-      return send(res, upstream.status === 429 ? 429 : 502, { error: detail });
+      const detail = data?.error?.message || "The AI service could not complete the request.";
+      return send(res, upstream.status === 429 ? 429 : 502, { error: detail.slice(0, 400) });
     }
 
-    let outputText = typeof data.output_text === "string" ? data.output_text : "";
+    let outputText = typeof data.output_text === "string" ? data.output_text.trim() : "";
     if (!outputText && Array.isArray(data.output)) {
       outputText = data.output
-        .filter(item => item && item.type === "message" && item.role === "assistant")
+        .filter(item => item?.type === "message" && item.role === "assistant")
         .flatMap(item => Array.isArray(item.content) ? item.content : [])
-        .filter(part => part && part.type === "output_text")
+        .filter(part => part?.type === "output_text")
         .map(part => typeof part.text === "string" ? part.text : "")
-        .join("\n");
+        .join("\n")
+        .trim();
     }
 
-    outputText = outputText.trim();
     if (!outputText) return send(res, 502, { error: "The AI service returned no text." });
-    return send(res, 200, { text: outputText });
+    return send(res, 200, { text: outputText, provider, model });
   } catch (_) {
     return send(res, 502, { error: "Could not reach the AI service. Please try again." });
   }
