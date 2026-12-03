@@ -2,47 +2,37 @@ package com.aikeyboard
 
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Optional, user-enabled helper. Subscribes only to WhatsApp long-press and
- * text-selection events and stores one candidate message locally for Smart Reply.
+ * Optional, user-enabled helper. Across apps, captures only an explicitly selected
+ * text range exposed by Android. It does not walk the view tree or read whole screens.
  */
 class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        if (event.packageName?.toString() != "com.whatsapp") return
-        if (event.eventType != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED &&
-            event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
-        ) return
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) return
 
-        val candidate = event.source?.let { findMessageText(it) }
-            ?: event.text.firstOrNull()?.toString()
-            ?: return
-        val cleaned = candidate.trim()
-        if (cleaned.isBlank() || cleaned.length > 5000) return
+        val source = event.source ?: return
+        try {
+            if (source.isPassword) return
+            val text = source.text?.toString() ?: return
+            val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
+            val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
+            if (start < 0 || end <= start || end > text.length) return
 
-        getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-            .edit()
-            .putString("selected_message", cleaned)
-            .putLong("captured_at", System.currentTimeMillis())
-            .apply()
-    }
+            val selected = text.substring(start, end).trim()
+            if (selected.isBlank() || selected.length > 5000) return
 
-    private fun findMessageText(start: AccessibilityNodeInfo): String? {
-        var node: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(start)
-        repeat(5) {
-            val value = node?.text?.toString()?.trim()
-            if (!value.isNullOrBlank() && value.length <= 5000) {
-                node?.recycle()
-                return value
-            }
-            val parent = node?.parent
-            node?.recycle()
-            node = parent
+            getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+                .edit()
+                .putString("selected_message", selected)
+                .putLong("captured_at", System.currentTimeMillis())
+                .apply()
+        } catch (_: Exception) {
+            // Some apps do not expose selection text to accessibility services.
+        } finally {
+            source.recycle()
         }
-        node?.recycle()
-        return null
     }
 
     override fun onInterrupt() = Unit
