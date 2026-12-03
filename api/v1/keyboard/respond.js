@@ -5,12 +5,28 @@ function send(res, status, payload) {
 }
 
 function extractAssistantText(data) {
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) {
-    return content
-      .filter(part => part && (part.type === "text" || part.type === "output_text"))
-      .map(part => typeof part.text === "string" ? part.text : "")
+  const choices = Array.isArray(data?.choices) ? data.choices : [];
+  for (const choice of choices) {
+    const message = choice?.message || choice?.delta || {};
+    const content = message.content;
+    if (typeof content === "string" && content.trim()) return content.trim();
+    if (Array.isArray(content)) {
+      const text = content
+        .filter(part => part && ["text", "output_text"].includes(part.type))
+        .map(part => typeof part.text === "string" ? part.text : "")
+        .filter(Boolean)
+        .join("\n")
+        .trim();
+      if (text) return text;
+    }
+    if (typeof message.refusal === "string" && message.refusal.trim()) return message.refusal.trim();
+  }
+  if (typeof data?.output_text === "string" && data.output_text.trim()) return data.output_text.trim();
+  if (Array.isArray(data?.output)) {
+    return data.output
+      .flatMap(item => Array.isArray(item?.content) ? item.content : [])
+      .filter(part => part?.type === "output_text" && typeof part.text === "string")
+      .map(part => part.text)
       .join("\n")
       .trim();
   }
@@ -165,7 +181,45 @@ module.exports = async function handler(req, res) {
       outputText = extractAssistantText(data);
     }
 
-    if (!outputText) return send(res, 502, { error: "The AI provider returned no text." });
+    // Some free OpenRouter routes occasionally return an empty first completion.
+    // Retry once before reporting a failure to the keyboard.
+    if (!outputText && provider === "openrouter") {
+      const retry = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + openRouterApiKey,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://ai-keyboard-opal.vercel.app",
+          "X-Title": "AI Keyboard"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: safeInstruction },
+            { role: "user", content: prompt.trim() }
+          ],
+          max_tokens: 1200,
+          stream: false
+        }),
+        signal: AbortSignal.timeout(30000)
+      });
+      const retryData = await retry.json().catch(() => ({}));
+      if (retry.ok) {
+        const retryText = extractAssistantText(retryData);
+        if (retryText) {
+          return send(res, 200, { text: retryText, provider, model: retryData.model || model, retried: true });
+        }
+      }
+    }
+
+    if (!outputText) {
+      const finishReason = data?.choices?.[0]?.finish_reason;
+      return send(res, 502, {
+        error: finishReason
+          ? "The AI provider returned an empty answer (finish reason: " + String(finishReason).slice(0, 40) + "). Please try again."
+          : "The AI provider returned an empty answer. Please try again."
+      });
+    }
     return send(res, 200, { text: outputText, provider, model: data.model || model });
   } catch (_) {
     return send(res, 502, { error: "Could not reach the AI service. Please try again." });
