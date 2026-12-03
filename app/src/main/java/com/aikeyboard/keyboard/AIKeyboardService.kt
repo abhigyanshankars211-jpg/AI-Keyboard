@@ -440,8 +440,12 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Open a message field first.", Toast.LENGTH_SHORT).show()
             return
         }
-        // User-initiated source priority: selected text, copied message, then compose-field context.
+        // Prefer explicitly selected text, then recent WhatsApp long-press capture.
         val selectedMessage = connection.getSelectedText(0)?.toString()?.trim().orEmpty()
+        val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+        val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+        val capturedAt = accessPrefs.getLong("captured_at", 0L)
+        val freshAccessibilityMessage = if (System.currentTimeMillis() - capturedAt < 120_000L) accessibilityMessage else ""
         val copiedMessage = try {
             val clip = clipboardManager.primaryClip
             if (clip != null && clip.itemCount > 0) {
@@ -453,6 +457,7 @@ class AIKeyboardService : InputMethodService() {
         val composeContext = connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
         val contextText = when {
             selectedMessage.isNotBlank() -> selectedMessage
+            freshAccessibilityMessage.isNotBlank() -> freshAccessibilityMessage
             copiedMessage.isNotBlank() && copiedMessage.length <= 5000 -> copiedMessage
             else -> composeContext
         }
@@ -463,6 +468,9 @@ class AIKeyboardService : InputMethodService() {
                 Toast.LENGTH_LONG
             ).show()
             return
+        }
+        if (freshAccessibilityMessage.isNotBlank() && selectedMessage.isBlank()) {
+            accessPrefs.edit().remove("selected_message").remove("captured_at").apply()
         }
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
