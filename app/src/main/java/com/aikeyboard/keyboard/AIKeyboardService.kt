@@ -40,6 +40,7 @@ class AIKeyboardService : InputMethodService() {
     private val suggestionViews = mutableListOf<TextView>()
     private var spellCheckerSession: SpellCheckerSession? = null
     private var requestedWord: String = ""
+    private var suggestionRequestSequence: Int = 0
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val panelColor = Color.rgb(25, 27, 40)
@@ -158,16 +159,19 @@ class AIKeyboardService : InputMethodService() {
                 Locale.getDefault(),
                 object : SpellCheckerSession.SpellCheckerSessionListener {
                     override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
+                        val result = results.firstOrNull() ?: return
+                        val sequence = result.sequence
                         val word = requestedWord
-                        val options = results.firstOrNull()?.let { result ->
-                            (0 until result.suggestionsCount)
-                                .mapNotNull { result.getSuggestionAt(it) }
-                                .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
-                                .distinct()
-                                .take(3)
-                        }.orEmpty()
+                        val options = (0 until result.suggestionsCount)
+                            .mapNotNull { result.getSuggestionAt(it) }
+                            .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
+                            .distinct()
+                            .take(3)
                         Handler(Looper.getMainLooper()).post {
-                            if (word.isNotBlank() && word == currentWordBeforeCursor()) {
+                            if (sequence == suggestionRequestSequence &&
+                                word.isNotBlank() &&
+                                word == currentWordBeforeCursor()
+                            ) {
                                 showSuggestionOptions(options)
                             }
                         }
@@ -193,6 +197,7 @@ class AIKeyboardService : InputMethodService() {
         if (!::suggestionContainer.isInitialized) return
         if (isSensitiveField() || symbols || currentInputConnection == null) {
             requestedWord = ""
+            suggestionRequestSequence += 1
             showSuggestionOptions(emptyList())
             return
         }
@@ -203,9 +208,10 @@ class AIKeyboardService : InputMethodService() {
             return
         }
         requestedWord = word
+        suggestionRequestSequence += 1
         ensureSpellCheckerSession()
         try {
-            spellCheckerSession?.getSuggestions(TextInfo(word), 3)
+            spellCheckerSession?.getSuggestions(TextInfo(word, 0, suggestionRequestSequence), 3)
         } catch (_: Exception) {
             showSuggestionOptions(emptyList())
         }
