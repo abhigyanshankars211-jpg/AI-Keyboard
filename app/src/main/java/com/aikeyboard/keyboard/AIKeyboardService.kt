@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -454,9 +455,27 @@ class AIKeyboardService : InputMethodService() {
             "Translate the text into natural Hindi. Return only the translation.",
             "Translate the text into natural English. Return only the translation."
         )
+        val actionAdapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_list_item_1,
+            actions
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val item = (convertView as? TextView) ?: TextView(this@AIKeyboardService)
+                item.text = getItem(position)
+                item.textSize = 17f
+                item.setTextColor(Color.WHITE)
+                item.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                item.gravity = Gravity.CENTER_VERTICAL
+                item.setPadding(dp(24), dp(14), dp(20), dp(14))
+                item.minHeight = dp(54)
+                item.setBackgroundColor(Color.rgb(18, 18, 18))
+                return item
+            }
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle("AI Writing Assistant")
-            .setItems(actions) { _, which -> runWritingAction(instructions[which]) }
+            .setAdapter(actionAdapter) { _, which -> runWritingAction(instructions[which]) }
             .setNegativeButton("Close", null)
             .create()
         attachDialogToKeyboard(dialog)
