@@ -143,6 +143,14 @@ class AIKeyboardService : InputMethodService() {
         requestAi(textBeforeCursor, instruction, replaceBeforeCursor = true)
     }
 
+    private fun attachDialogToKeyboard(dialog: android.app.Dialog) {
+        val imeToken = window?.window?.decorView?.windowToken ?: currentInputView?.windowToken
+        dialog.window?.apply {
+            setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+            if (imeToken != null) setToken(imeToken)
+        }
+    }
+
     private fun showAiPrompt(defaultInstruction: String = "Help me write or improve this text. Return the result only.") {
         Toast.makeText(this, "AI tapped", Toast.LENGTH_SHORT).show()
         if (isSensitiveField()) {
@@ -184,7 +192,7 @@ class AIKeyboardService : InputMethodService() {
                 }
             }
         }
-        dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+        attachDialogToKeyboard(dialog)
         dialog.show()
     }
 
@@ -199,9 +207,9 @@ class AIKeyboardService : InputMethodService() {
         val loading = ProgressDialog(this).apply {
             setMessage("Rewriting with AI…")
             setCancelable(false)
-            show()
         }
-        loading.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+        attachDialogToKeyboard(loading)
+        loading.show()
         serviceScope.launch {
             try {
                 val result = OpenAIProvider(backendUrl) { token }.generate(AIRequest(prompt = prompt, instruction = instruction))
