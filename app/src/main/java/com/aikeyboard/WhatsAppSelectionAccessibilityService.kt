@@ -4,31 +4,33 @@ import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Captures text only from an explicitly long-pressed message or text selection.
- * It never scans the active window or reads entire conversations.
+ * Cross-app helper: stores only text explicitly selected, selected as a view,
+ * or long-pressed by the user. It does not crawl windows or read conversations.
  */
 class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        val isExplicitSelection =
-            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
-        val isLongPressedMessage =
-            event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
-        if (!isExplicitSelection && !isLongPressedMessage) return
+        val accepted = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
+        if (!accepted) return
 
         val source = event.source ?: return
         try {
             if (source.isPassword) return
-            val nodeText = source.text?.toString().orEmpty()
-            val selected = if (isExplicitSelection) {
+            val fullText = source.text?.toString().orEmpty()
+            val selected = if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
-                if (start < 0 || end <= start || end > nodeText.length) return
-                nodeText.substring(start, end).trim()
+                if (start >= 0 && end > start && end <= fullText.length) {
+                    fullText.substring(start, end).trim()
+                } else ""
             } else {
-                // On chat apps, long-pressing a message often selects the message
-                // bubble without generating a text-selection-changed event.
-                nodeText.trim().ifBlank { source.contentDescription?.toString()?.trim().orEmpty() }
+                fullText.trim().ifBlank {
+                    event.text.joinToString(" ").trim().ifBlank {
+                        source.contentDescription?.toString()?.trim().orEmpty()
+                    }
+                }
             }
             if (selected.isBlank() || selected.length > 5000) return
 
@@ -36,9 +38,10 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 .edit()
                 .putString("selected_message", selected)
                 .putLong("captured_at", System.currentTimeMillis())
+                .putString("source_package", event.packageName?.toString().orEmpty())
                 .apply()
         } catch (_: Exception) {
-            // Apps may expose no text for a selected message.
+            // Some apps intentionally expose no selected text to accessibility.
         } finally {
             source.recycle()
         }
