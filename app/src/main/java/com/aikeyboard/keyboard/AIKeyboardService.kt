@@ -218,13 +218,23 @@ class AIKeyboardService : InputMethodService() {
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
                     is AIResult.Success -> showAiResult(result.text, prompt, replaceBeforeCursor)
-                    is AIResult.Failure -> Toast.makeText(this@AIKeyboardService, result.message, Toast.LENGTH_LONG).show()
+                    is AIResult.Failure -> showAiError(result.message)
                 }
             } catch (error: Exception) {
                 if (loading.isShowing) loading.dismiss()
-                Toast.makeText(this@AIKeyboardService, error.message ?: "Rewrite failed. Please try again.", Toast.LENGTH_LONG).show()
+                showAiError(error.message ?: "Rewrite failed. Please try again.")
             }
         }
+    }
+
+    private fun showAiError(message: String) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("AI request failed")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.show()
     }
 
     private fun showAiResult(text: String, originalPrompt: String, replaceBeforeCursor: Boolean) {
