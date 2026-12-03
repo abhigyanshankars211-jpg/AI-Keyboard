@@ -232,10 +232,36 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun replaceCurrentWord(replacement: String) {
+        val connection = currentInputConnection ?: return
         val word = currentWordBeforeCursor()
         if (word.isBlank()) return
-        currentInputConnection?.deleteSurroundingText(word.length, 0)
-        currentInputConnection?.commitText(replacement, 1)
+        connection.beginBatchEdit()
+        try {
+            connection.deleteSurroundingText(word.length, 0)
+            connection.commitText(replacement, 1)
+        } finally {
+            connection.endBatchEdit()
+        }
+        updateSuggestions()
+    }
+
+    private fun deleteBackward() {
+        val connection = currentInputConnection ?: return
+        connection.beginBatchEdit()
+        try {
+            val selectedText = connection.getSelectedText(0)
+            if (!selectedText.isNullOrEmpty()) {
+                connection.commitText("", 1)
+            } else {
+                val deleted = connection.deleteSurroundingTextInCodePoints(1, 0)
+                if (!deleted) {
+                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL))
+                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DEL))
+                }
+            }
+        } finally {
+            connection.endBatchEdit()
+        }
         updateSuggestions()
     }
 
@@ -453,8 +479,7 @@ class AIKeyboardService : InputMethodService() {
                 line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
             }
             if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
-                currentInputConnection?.deleteSurroundingText(1, 0)
-                updateSuggestions()
+                deleteBackward()
             }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
         }
