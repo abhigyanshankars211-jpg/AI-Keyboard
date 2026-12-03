@@ -110,20 +110,41 @@ module.exports = async function handler(req, res) {
         let model;
 
         if (provider === "gemini") {
-          model = (process.env.GEMINI_MODEL || "gemini-3.1-flash-lite").trim();
-          upstream = await fetch(
-            "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(geminiApiKey),
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: safeInstruction }] },
-                contents: [{ role: "user", parts: [{ text: prompt.trim() }] }],
-                generationConfig: { maxOutputTokens: 1200, temperature: 0.7 }
-              }),
-              signal: AbortSignal.timeout(30000)
+          const preferredModel = (process.env.GEMINI_MODEL || "gemini-3.1-flash-lite").trim();
+          const geminiModels = [...new Set([preferredModel, "gemini-2.5-flash-lite"])];
+          let geminiError = "";
+          for (const candidateModel of geminiModels) {
+            model = candidateModel;
+            for (let attempt = 0; attempt < 2; attempt++) {
+              upstream = await fetch(
+                "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(geminiApiKey),
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: safeInstruction }] },
+                    contents: [{ role: "user", parts: [{ text: prompt.trim() }] }],
+                    generationConfig: { maxOutputTokens: 1200, temperature: 0.7 }
+                  }),
+                  signal: AbortSignal.timeout(30000)
+                }
+              );
+              if (upstream.ok) break;
+              const errorData = await upstream.json().catch(() => ({}));
+              geminiError = errorData?.error?.message || ("HTTP " + upstream.status);
+              if (upstream.status === 503 && attempt === 0) {
+                await new Promise(resolve => setTimeout(resolve, 900));
+                continue;
+              }
+              break;
             }
-          );
+            if (upstream.ok) break;
+            if (upstream.status !== 404 && upstream.status !== 503) break;
+          }
+          if (!upstream?.ok) {
+            failures.push("gemini (" + (model || preferredModel) + "): " + geminiError.slice(0, 180));
+            continue;
+          }
         } else if (provider === "openrouter") {
           model = (process.env.OPENROUTER_MODEL || "openrouter/free").trim();
           upstream = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -217,13 +238,8 @@ module.exports = async function handler(req, res) {
     }
 
     const quotaHit = failures.some(item => /rate.?limit|quota|free-models-per-day|daily limit|resource_exhausted/i.test(item));
-    if (quotaHit) {
-      return send(res, 429, {
-        error: "Configured free AI providers have reached their current quota. Please retry after the provider quota resets."
-      });
-    }
-    return send(res, 502, {
-      error: "All configured AI providers failed. " + failures.join(" | ").slice(0, 500)
+    return send(res, quotaHit ? 429 : 502, {
+      error: "AI providers failed: " + failures.join(" | ").slice(0, 650)
     });
   } catch (_) {
     return send(res, 502, { error: "Could not reach the AI service. Please try again." });
