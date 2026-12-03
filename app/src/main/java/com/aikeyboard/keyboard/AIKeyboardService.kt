@@ -440,17 +440,26 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Open a message field first.", Toast.LENGTH_SHORT).show()
             return
         }
-        // Prefer text explicitly selected by the user. Do not require copying it into the compose box.
+        // User-initiated source priority: selected text, copied message, then compose-field context.
         val selectedMessage = connection.getSelectedText(0)?.toString()?.trim().orEmpty()
-        val contextText = if (selectedMessage.isNotBlank()) {
-            selectedMessage
-        } else {
-            connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
+        val copiedMessage = try {
+            val clip = clipboardManager.primaryClip
+            if (clip != null && clip.itemCount > 0) {
+                clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
+            } else ""
+        } catch (_: Exception) {
+            ""
+        }
+        val composeContext = connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
+        val contextText = when {
+            selectedMessage.isNotBlank() -> selectedMessage
+            copiedMessage.isNotBlank() && copiedMessage.length <= 5000 -> copiedMessage
+            else -> composeContext
         }
         if (contextText.isBlank()) {
             Toast.makeText(
                 this,
-                "Select message text first, then tap Reply. If the chat app does not expose its selection to the keyboard, use its Share/Process Text option.",
+                "WhatsApp message ko Copy karo, phir keyboard par Reply dabao. Paste karne ki zaroorat nahi hai.",
                 Toast.LENGTH_LONG
             ).show()
             return
