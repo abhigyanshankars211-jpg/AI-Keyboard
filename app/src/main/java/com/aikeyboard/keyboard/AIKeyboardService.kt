@@ -440,9 +440,19 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Open a message field first.", Toast.LENGTH_SHORT).show()
             return
         }
-        val contextText = connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
+        // Prefer text explicitly selected by the user. Do not require copying it into the compose box.
+        val selectedMessage = connection.getSelectedText(0)?.toString()?.trim().orEmpty()
+        val contextText = if (selectedMessage.isNotBlank()) {
+            selectedMessage
+        } else {
+            connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
+        }
         if (contextText.isBlank()) {
-            Toast.makeText(this, "Add or select a message context first.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                "Select message text first, then tap Reply. If the chat app does not expose its selection to the keyboard, use its Share/Process Text option.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
@@ -462,7 +472,7 @@ class AIKeyboardService : InputMethodService() {
             try {
                 val request = AIRequest(
                     prompt = contextText,
-                    instruction = "Suggest exactly 3 short, natural reply options to the latest message in this conversation. Keep each reply on its own line, number them 1., 2., 3. Do not repeat the conversation. Match its language and tone. Do not invent personal facts."
+                    instruction = "The user selected an incoming message and wants to reply to it. Suggest exactly 3 warm, friendly, natural, context-appropriate replies to that message. Match the language and style of the selected message (including Hinglish if appropriate). Keep replies concise and conversational, not robotic or overly formal. Each reply must be on its own line, numbered 1., 2., 3. Do not invent personal facts or claim actions the user has not confirmed."
                 )
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
