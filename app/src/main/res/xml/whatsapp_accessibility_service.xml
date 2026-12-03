@@ -3,5 +3,5 @@
     android:accessibilityEventTypes="typeViewTextSelectionChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="100"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:description="@string/whatsapp_selection_accessibility_description" />
