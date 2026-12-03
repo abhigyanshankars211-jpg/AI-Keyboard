@@ -493,7 +493,7 @@ class AIKeyboardService : InputMethodService() {
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
-                    is AIResult.Success -> showSmartReplyOptions(result.text)
+                    is AIResult.Success -> showSmartReplyOptions(result.text, connection)
                     is AIResult.Failure -> showAiError(result.message)
                 }
             } catch (error: Exception) {
@@ -503,7 +503,7 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showSmartReplyOptions(raw: String) {
+    private fun showSmartReplyOptions(raw: String, targetConnection: android.view.inputmethod.InputConnection) {
         val replies = raw.lines()
             .map { it.trim().replace(Regex("^[-*•]?\\s*\\d+[.)]?\\s*"), "").trim().trim('"') }
             .filter { it.isNotBlank() }
@@ -532,9 +532,23 @@ class AIKeyboardService : InputMethodService() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Choose a smart reply")
-            .setAdapter(replyAdapter) { _, which ->
-                currentInputConnection?.commitText(replies[which], 1)
-                updateSuggestions()
+            .setAdapter(replyAdapter) { dialogInterface, which ->
+                val reply = replies[which]
+                val inserted = try {
+                    targetConnection.commitText(reply, 1)
+                } catch (_: Exception) {
+                    false
+                }
+                if (inserted) {
+                    Toast.makeText(this, "Reply inserted", Toast.LENGTH_SHORT).show()
+                    dialogInterface.dismiss()
+                    updateSuggestions()
+                } else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Smart reply", reply))
+                    Toast.makeText(this, "Could not insert here. Reply copied—paste it manually.", Toast.LENGTH_LONG).show()
+                    dialogInterface.dismiss()
+                }
             }
             .setNegativeButton("Close", null)
             .create()
