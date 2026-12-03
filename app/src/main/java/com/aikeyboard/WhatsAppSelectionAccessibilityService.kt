@@ -5,8 +5,10 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Cross-app helper. Reads only the node the user explicitly long-pressed/selected
- * and its small child subtree; it never scans the active window or chat history.
+ * Cross-app Smart Reply context helper.
+ * Captures explicit selections/long-presses, and quoted-message preview text
+ * exposed by an app after its native swipe-to-reply gesture.
+ * It never traverses the active window or reads conversation history.
  */
 class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
@@ -15,11 +17,12 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
         val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
-        if (!selectionEvent && !longPressEvent && !selectedViewEvent) return
+        val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (!selectionEvent && !longPressEvent && !selectedViewEvent && !quotedReplyChange) return
 
         val source = event.source ?: return
         try {
-            if (source.isPassword) return
+            if (source.isPassword || source.isEditable) return
 
             val candidates = mutableListOf<String>()
             val directText = source.text?.toString()?.trim().orEmpty()
@@ -37,9 +40,10 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                     candidates.add(directText.substring(start, end).trim())
                 }
             } else {
-                // Some chat apps expose the long-pressed message as a child TextView,
-                // not as text on the clickable message-bubble container.
-                collectPressedNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
+                // A swipe-to-reply gesture commonly inserts a quoted-message preview
+                // beside the composer. Read only this changed node's bounded subtree,
+                // skipping editable fields so the user's draft is never captured.
+                collectNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
             }
 
             val message = candidates
@@ -56,23 +60,20 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 .putString("source_package", event.packageName?.toString().orEmpty())
                 .apply()
         } catch (_: Exception) {
-            // Apps may intentionally expose no text for a selected message.
+            // Apps may intentionally expose no selected/quoted text to accessibility.
         } finally {
             source.recycle()
         }
     }
 
-    /**
-     * Bounded traversal of only the explicitly pressed node's descendants.
-     * Never starts from rootInActiveWindow.
-     */
-    private fun collectPressedNodeText(
+    /** Bounded traversal of the event's changed/selected node only; never the window root. */
+    private fun collectNodeText(
         node: AccessibilityNodeInfo,
         output: MutableList<String>,
         depth: Int,
         visited: IntArray
     ) {
-        if (depth > 3 || visited[0] >= 24 || node.isPassword) return
+        if (depth > 3 || visited[0] >= 24 || node.isPassword || node.isEditable) return
         visited[0]++
 
         node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(output::add)
@@ -82,7 +83,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             if (visited[0] >= 24) break
             val child = node.getChild(index) ?: continue
             try {
-                collectPressedNodeText(child, output, depth + 1, visited)
+                collectNodeText(child, output, depth + 1, visited)
             } finally {
                 child.recycle()
             }
