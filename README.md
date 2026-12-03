@@ -1,18 +1,10 @@
 # AI Keyboard
 
-A native Android keyboard with an integrated multi-provider AI assistant.
+A native Android keyboard with an integrated AI writing assistant and a secure Vercel backend.
 
-## Current milestone: Phase 1 foundation
+## Android build
 
-- Native Android Input Method Service (IME)
-- English QWERTY keyboard
-- Shift, delete, enter, space and basic symbol layout
-- Setup screen to enable and select the keyboard
-- GitHub Actions cloud build for a debug APK
-
-## Build without installing Android SDK locally
-
-Every push to `main` triggers **Android CI**. When the workflow succeeds, download the `ai-keyboard-debug-apk` artifact from the Actions run.
+Every push to `main` triggers **Android CI**. When the workflow succeeds, download the `ai-keyboard-debug-apk` artifact from the GitHub Actions run.
 
 ## Install
 
@@ -22,19 +14,18 @@ Every push to `main` triggers **Android CI**. When the workflow succeeds, downlo
 4. Tap **Enable AI Keyboard** and enable it in system settings.
 5. Return and tap **Choose AI Keyboard**.
 
+## Firebase and AI backend setup
+
+1. Create a Firebase project and add a Web app.
+2. Enable Authentication → Sign-in method → Email/Password.
+3. Copy the Firebase Web API key from Project settings → General → Your apps.
+4. In Vercel, set `FIREBASE_WEB_API_KEY` and `OPENROUTER_API_KEY` as Production environment variables.
+5. Optional: set `OPENROUTER_MODEL`; the backend defaults to `openrouter/free`.
+6. Redeploy Vercel after changing environment variables.
+7. In the Android app, set the backend URL to `https://ai-keyboard-opal.vercel.app`, enter the Firebase Web API key, and sign in.
+
+The backend endpoint is `POST /api/v1/keyboard/respond`. The health page is available at `/api/health`.
+
 ## Privacy
 
-The initial keyboard does not send typed text to any AI service and does not store keystrokes. AI actions send only explicitly submitted text to the configured secure backend.
-
-## Firebase and backend setup
-
-1. Create a Firebase project and add a Web app in Project settings.
-2. Enable Authentication → Sign-in method → Email/Password.
-3. Copy the Web API key from Project settings → General → Your apps.
-4. Save the Vercel backend URL and Firebase Web API key in the Android app.
-5. In Vercel, configure one provider setup:
-   - Recommended: `FREELLMAPI_BASE_URL`, `FREELLMAPI_API_KEY`, and optional `FREELLMAPI_MODEL` (defaults to `auto`).
-   - Existing setup: `OPENAI_API_KEY` and optional `OPENAI_MODEL` (defaults to `gpt-4.1-mini`).
-6. Also set `FIREBASE_WEB_API_KEY` in Vercel and redeploy.
-
-Provider keys must remain in Vercel environment variables and must never be added to the Android APK or committed to GitHub.
+The keyboard does not send typed text automatically. Only text explicitly submitted to an AI action is sent to the authenticated backend. OpenRouter and other provider keys stay in Vercel Environment Variables and are never included in the Android source or APK.
