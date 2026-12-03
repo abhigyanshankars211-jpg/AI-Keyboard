@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: ai-keyboard-freellmapi
+    runtime: image
+    plan: free
+    region: singapore
+    image:
+      url: ghcr.io/tashfeenahmed/freellmapi:latest
+    healthCheckPath: /api/ping
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3001"
+      - key: ENCRYPTION_KEY
+        generateValue: true
