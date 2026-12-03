@@ -377,7 +377,8 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
-        setMargins(dp(2), dp(3), dp(2), dp(3))
+        // Keep gaps small so each key gets a larger touch target.
+        setMargins(dp(1), dp(2), dp(1), dp(2))
     }
 
     private fun toolParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
