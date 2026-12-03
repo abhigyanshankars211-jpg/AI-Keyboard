@@ -24,6 +24,7 @@ module.exports = async function handler(req, res) {
   }
 
   const firebaseApiKey = (process.env.FIREBASE_WEB_API_KEY || "").trim();
+  const openRouterApiKey = (process.env.OPENROUTER_API_KEY || "").trim();
   const freeLlmBaseUrl = (process.env.FREELLMAPI_BASE_URL || "").trim().replace(/\/+$/, "");
   const freeLlmApiKey = (process.env.FREELLMAPI_API_KEY || "").trim();
   const openAiApiKey = (process.env.OPENAI_API_KEY || "").trim();
@@ -32,11 +33,15 @@ module.exports = async function handler(req, res) {
     return send(res, 503, { error: "AI service is not configured. Add FIREBASE_WEB_API_KEY in Vercel." });
   }
 
-  const useFreeLlm = Boolean(freeLlmBaseUrl && freeLlmApiKey);
-  const useOpenAi = Boolean(openAiApiKey);
-  if (!useFreeLlm && !useOpenAi) {
+  // Prefer the explicitly configured OpenRouter key, then the legacy providers.
+  const provider = openRouterApiKey ? "openrouter"
+    : (freeLlmBaseUrl && freeLlmApiKey) ? "freellmapi"
+    : openAiApiKey ? "openai"
+    : null;
+
+  if (!provider) {
     return send(res, 503, {
-      error: "AI service is not configured. Add FREELLMAPI_BASE_URL and FREELLMAPI_API_KEY, or OPENAI_API_KEY, in Vercel."
+      error: "AI service is not configured. Add OPENROUTER_API_KEY, or configure FreeLLMAPI/OpenAI in Vercel."
     });
   }
 
@@ -73,14 +78,34 @@ module.exports = async function handler(req, res) {
       : "You are a helpful writing assistant. Follow the user's request and return only the useful result.";
 
     let upstream;
-    let provider;
+    let model;
 
-    if (useFreeLlm) {
-      provider = "freellmapi";
+    if (provider === "openrouter") {
+      model = (process.env.OPENROUTER_MODEL || "openrouter/free").trim();
+      upstream = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + openRouterApiKey,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://ai-keyboard-opal.vercel.app",
+          "X-Title": "AI Keyboard"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: safeInstruction },
+            { role: "user", content: prompt.trim() }
+          ],
+          max_tokens: 1200,
+          stream: false
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+    } else if (provider === "freellmapi") {
       const chatCompletionsUrl = freeLlmBaseUrl.endsWith("/v1")
         ? freeLlmBaseUrl + "/chat/completions"
         : freeLlmBaseUrl + "/v1/chat/completions";
-      const model = (process.env.FREELLMAPI_MODEL || "auto").trim();
+      model = (process.env.FREELLMAPI_MODEL || "auto").trim();
       upstream = await fetch(chatCompletionsUrl, {
         method: "POST",
         headers: {
@@ -98,55 +123,50 @@ module.exports = async function handler(req, res) {
         }),
         signal: AbortSignal.timeout(45000)
       });
-
-      const data = await upstream.json().catch(() => ({}));
-      if (!upstream.ok) {
-        const detail = data?.error?.message || "The FreeLLMAPI service could not complete the request.";
-        return send(res, upstream.status === 429 ? 429 : 502, { error: detail.slice(0, 400) });
-      }
-
-      const outputText = extractAssistantText(data);
-      if (!outputText) return send(res, 502, { error: "FreeLLMAPI returned no text." });
-      return send(res, 200, { text: outputText, provider, model: data.model || model });
+    } else {
+      model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
+      upstream = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + openAiApiKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model,
+          instructions: safeInstruction,
+          input: prompt.trim(),
+          max_output_tokens: 1200,
+          store: false
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
     }
-
-    provider = "openai";
-    const model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
-    upstream = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Authorization": "Bearer " + openAiApiKey,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model,
-        instructions: safeInstruction,
-        input: prompt.trim(),
-        max_output_tokens: 1200,
-        store: false
-      }),
-      signal: AbortSignal.timeout(45000)
-    });
 
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      const detail = data?.error?.message || "The AI service could not complete the request.";
-      return send(res, upstream.status === 429 ? 429 : 502, { error: detail.slice(0, 400) });
+      const detail = data?.error?.message || data?.error || "The AI provider could not complete the request.";
+      const message = typeof detail === "string" ? detail : "The AI provider returned an error.";
+      return send(res, upstream.status === 429 ? 429 : 502, { error: message.slice(0, 400) });
     }
 
-    let outputText = typeof data.output_text === "string" ? data.output_text.trim() : "";
-    if (!outputText && Array.isArray(data.output)) {
-      outputText = data.output
-        .filter(item => item?.type === "message" && item.role === "assistant")
-        .flatMap(item => Array.isArray(item.content) ? item.content : [])
-        .filter(part => part?.type === "output_text")
-        .map(part => typeof part.text === "string" ? part.text : "")
-        .join("\n")
-        .trim();
+    let outputText = "";
+    if (provider === "openai") {
+      outputText = typeof data.output_text === "string" ? data.output_text.trim() : "";
+      if (!outputText && Array.isArray(data.output)) {
+        outputText = data.output
+          .filter(item => item?.type === "message" && item.role === "assistant")
+          .flatMap(item => Array.isArray(item.content) ? item.content : [])
+          .filter(part => part?.type === "output_text")
+          .map(part => typeof part.text === "string" ? part.text : "")
+          .join("\n")
+          .trim();
+      }
+    } else {
+      outputText = extractAssistantText(data);
     }
 
-    if (!outputText) return send(res, 502, { error: "The AI service returned no text." });
-    return send(res, 200, { text: outputText, provider, model });
+    if (!outputText) return send(res, 502, { error: "The AI provider returned no text." });
+    return send(res, 200, { text: outputText, provider, model: data.model || model });
   } catch (_) {
     return send(res, 502, { error: "Could not reach the AI service. Please try again." });
   }
