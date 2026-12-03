@@ -100,11 +100,11 @@ class AIKeyboardService : InputMethodService() {
                 Toast.makeText(this@AIKeyboardService, "AI prompt opened", Toast.LENGTH_SHORT).show()
                 showAiPrompt()
             },
-            { runWritingAction("Rewrite the selected text clearly and naturally.") },
+            { showWritingTools() },
             { Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show() },
             { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ AI", "Rewrite", "🎙", "Clipboard")
+        val toolbarLabels = listOf("✦ AI", "AI Write", "🎙", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -130,7 +130,7 @@ class AIKeyboardService : InputMethodService() {
                     setPadding(dp(4), 0, dp(4), 0)
                     contentDescription = when (index) {
                         0 -> "Open AI prompt"
-                        1 -> "Rewrite text with AI"
+                        1 -> "Open AI writing tools"
                         2 -> "Voice input"
                         else -> "Open clipboard history"
                     }
@@ -427,6 +427,41 @@ class AIKeyboardService : InputMethodService() {
         }
         return fieldClass == InputType.TYPE_CLASS_NUMBER &&
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    }
+
+    private fun showWritingTools() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "AI writing is disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val actions = arrayOf(
+            "✍️ Rewrite naturally",
+            "✓ Fix grammar",
+            "💼 Make professional",
+            "😊 Make friendly",
+            "↔ Shorten text",
+            "＋ Expand text",
+            "🇮🇳 Translate to Hindi",
+            "🇬🇧 Translate to English"
+        )
+        val instructions = arrayOf(
+            "Rewrite the text clearly and naturally. Preserve its original meaning.",
+            "Correct grammar, spelling and punctuation. Preserve the original meaning and tone.",
+            "Rewrite in a polished, professional tone. Preserve the original meaning.",
+            "Rewrite in a warm, friendly and conversational tone. Preserve the original meaning.",
+            "Make the text more concise while preserving all important information.",
+            "Expand the text with useful detail while preserving the original meaning. Do not invent facts.",
+            "Translate the text into natural Hindi. Return only the translation.",
+            "Translate the text into natural English. Return only the translation."
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("AI Writing Assistant")
+            .setItems(actions) { _, which -> runWritingAction(instructions[which]) }
+            .setNegativeButton("Close", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
     }
 
     private fun runWritingAction(instruction: String) {
