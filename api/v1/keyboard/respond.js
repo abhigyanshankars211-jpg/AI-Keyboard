@@ -53,7 +53,10 @@ module.exports = async function handler(req, res) {
   const providers = [];
   if (openRouterApiKey) providers.push("openrouter");
   if (freeLlmBaseUrl && freeLlmApiKey) providers.push("freellmapi");
-  if (openAiApiKey) providers.push("openai");
+  // Paid OpenAI is excluded from fallback unless the owner explicitly opts in.
+  if (openAiApiKey && process.env.ALLOW_PAID_OPENAI_FALLBACK === "true") {
+    providers.push("openai");
+  }
 
   if (providers.length === 0) {
     return send(res, 503, {
