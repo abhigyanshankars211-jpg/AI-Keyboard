@@ -166,7 +166,22 @@ class MainActivity : Activity() {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
         })
-        content.addView(keyboardCard)
+        content.addView(keyboardCard, marginParams(bottom = 16))
+
+        val accessibilityCard = card()
+        accessibilityCard.addView(sectionTitle("DIRECT WHATSAPP SMART REPLY"))
+        accessibilityCard.addView(label(
+            "Optional Accessibility access. The service listens only for long-press/text-selection events in WhatsApp and tries to capture selected message text. It does not send messages or read other apps. WhatsApp may not expose the message text, so this feature is not guaranteed.",
+            13f, textMuted, false
+        ), marginParams(top = 7, bottom = 12))
+        accessibilityCard.addView(actionButton("Enable message selection access", primary, Color.WHITE) {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Open Android Settings > Accessibility > AI Keyboard message selection.", Toast.LENGTH_LONG).show()
+            }
+        })
+        content.addView(accessibilityCard)
 
         val footer = label("Your keystrokes are not sent to AI automatically. Only text you submit to an AI action is shared.", 11f, textMuted, false)
         footer.gravity = Gravity.CENTER
