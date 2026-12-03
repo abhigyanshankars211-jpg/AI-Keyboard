@@ -54,7 +54,10 @@ class AIKeyboardService : InputMethodService() {
         }
 
         val toolbarActions = listOf<() -> Unit>(
-            { showAiPrompt() },
+            {
+                Toast.makeText(this@AIKeyboardService, "AI prompt opened", Toast.LENGTH_SHORT).show()
+                showAiPrompt()
+            },
             { runWritingAction("Rewrite the selected text clearly and naturally.") },
             { Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show() }
         )
@@ -62,18 +65,37 @@ class AIKeyboardService : InputMethodService() {
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            isClickable = false
+            isFocusable = false
             toolbarLabels.forEachIndexed { index, label ->
-                addView(TextView(this@AIKeyboardService).apply {
+                val actionButton = android.widget.Button(this@AIKeyboardService).apply {
                     text = label
                     textSize = 14f
                     gravity = Gravity.CENTER
                     setTextColor(labelColor)
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     background = roundedKey(specialColor, 10)
+                    isAllCaps = false
                     isClickable = true
-                    isFocusable = false
-                    setOnClickListener { toolbarActions[index].invoke() }
-                }, toolParams())
+                    isFocusable = true
+                    isEnabled = true
+                    minHeight = 0
+                    minimumHeight = 0
+                    minWidth = 0
+                    minimumWidth = 0
+                    stateListAnimator = null
+                    setPadding(dp(4), 0, dp(4), 0)
+                    contentDescription = when (index) {
+                        0 -> "Open AI prompt"
+                        1 -> "Rewrite text with AI"
+                        else -> "Voice input"
+                    }
+                    setOnClickListener { view ->
+                        view.isPressed = true
+                        toolbarActions[index].invoke()
+                    }
+                }
+                addView(actionButton, toolParams())
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
