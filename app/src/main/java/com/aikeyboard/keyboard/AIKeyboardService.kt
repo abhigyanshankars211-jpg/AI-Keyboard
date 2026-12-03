@@ -440,38 +440,37 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Open a message field first.", Toast.LENGTH_SHORT).show()
             return
         }
-        // Prefer explicitly selected text, then recent WhatsApp long-press capture.
+        // Smart Reply must use a newly selected incoming message for every request.
+        // Never silently reuse old clipboard text or a previously captured accessibility selection.
         val selectedMessage = connection.getSelectedText(0)?.toString()?.trim().orEmpty()
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
         val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
-        val freshAccessibilityMessage = if (System.currentTimeMillis() - capturedAt < 120_000L) accessibilityMessage else ""
-        val copiedMessage = try {
-            val clip = clipboardManager.primaryClip
-            if (clip != null && clip.itemCount > 0) {
-                clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
-            } else ""
-        } catch (_: Exception) {
-            ""
-        }
-        val composeContext = connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
+        val lastReplyRequestedAt = accessPrefs.getLong("last_reply_requested_at", 0L)
+        val freshAccessibilityMessage = accessibilityMessage.takeIf {
+            it.isNotBlank() &&
+            capturedAt > lastReplyRequestedAt &&
+            System.currentTimeMillis() - capturedAt < 120_000L
+        }.orEmpty()
         val contextText = when {
-            selectedMessage.isNotBlank() -> selectedMessage
             freshAccessibilityMessage.isNotBlank() -> freshAccessibilityMessage
-            copiedMessage.isNotBlank() && copiedMessage.length <= 5000 -> copiedMessage
-            else -> composeContext
+            selectedMessage.isNotBlank() -> selectedMessage
+            else -> ""
         }
         if (contextText.isBlank()) {
             Toast.makeText(
                 this,
-                "WhatsApp mein message ko long-press karke select karo, phir keyboard par Reply dabao. Agar text capture nahi hota, is WhatsApp version mein direct selection supported nahi ho sakta.",
+                "Har naye reply ke liye incoming message ko long-press karke select karo, phir Reply dabao. Purana message ya clipboard text reuse nahi hoga.",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
-        if (freshAccessibilityMessage.isNotBlank() && selectedMessage.isBlank()) {
-            accessPrefs.edit().remove("selected_message").remove("captured_at").apply()
-        }
+        val requestStartedAt = System.currentTimeMillis()
+        accessPrefs.edit()
+            .putLong("last_reply_requested_at", requestStartedAt)
+            .remove("selected_message")
+            .remove("captured_at")
+            .apply()
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
         val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
