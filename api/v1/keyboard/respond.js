@@ -110,8 +110,8 @@ module.exports = async function handler(req, res) {
         let model;
 
         if (provider === "gemini") {
-          const preferredModel = (process.env.GEMINI_MODEL || "gemini-3.1-flash-lite").trim();
-          const geminiModels = [...new Set([preferredModel, "gemini-2.5-flash-lite"])];
+          const preferredModel = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+          const geminiModels = [...new Set([preferredModel, "gemini-3.1-flash-lite"])];
           let geminiError = "";
           for (const candidateModel of geminiModels) {
             model = candidateModel;
