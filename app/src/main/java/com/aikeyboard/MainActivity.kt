@@ -169,12 +169,12 @@ class MainActivity : Activity() {
         content.addView(keyboardCard, marginParams(bottom = 16))
 
         val accessibilityCard = card()
-        accessibilityCard.addView(sectionTitle("DIRECT WHATSAPP SMART REPLY"))
+        accessibilityCard.addView(sectionTitle("CROSS-APP SMART REPLY"))
         accessibilityCard.addView(label(
-            "Optional Accessibility access. The service listens only for long-press/text-selection events in WhatsApp and tries to capture selected message text. It does not send messages or read other apps. WhatsApp may not expose the message text, so this feature is not guaranteed.",
+            "Optional Accessibility access. Works across apps when Android exposes an explicitly selected text range. It captures only that selected range, not whole screens or conversations, and skips password fields. It does not send messages. Some apps do not expose selected text, so availability varies.",
             13f, textMuted, false
         ), marginParams(top = 7, bottom = 12))
-        accessibilityCard.addView(actionButton("Enable message selection access", primary, Color.WHITE) {
+        accessibilityCard.addView(actionButton("Enable cross-app text selection", primary, Color.WHITE) {
             try {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } catch (_: Exception) {
