@@ -2,6 +2,9 @@ package com.aikeyboard.keyboard
 
 import android.app.AlertDialog
 import android.app.ProgressDialog
+import android.content.ClipboardManager
+import org.json.JSONArray
+import org.json.JSONObject
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +44,9 @@ class AIKeyboardService : InputMethodService() {
     private var spellCheckerSession: SpellCheckerSession? = null
     private var requestedWord: String = ""
     private var suggestionRequestSequence: Int = 0
+    private var clipboardListenerRegistered = false
+    private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val panelColor = Color.rgb(25, 27, 40)
@@ -49,6 +55,8 @@ class AIKeyboardService : InputMethodService() {
     private val labelColor = Color.rgb(239, 241, 250)
 
     override fun onDestroy() {
+        if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+        clipboardListenerRegistered = false
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
@@ -57,7 +65,22 @@ class AIKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        if (!isSensitiveField()) {
+            if (!clipboardListenerRegistered) {
+                clipboardManager.addPrimaryClipChangedListener(clipboardListener)
+                clipboardListenerRegistered = true
+            }
+        } else if (clipboardListenerRegistered) {
+            clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+            clipboardListenerRegistered = false
+        }
         updateSuggestions()
+    }
+
+    override fun onFinishInput() {
+        if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+        clipboardListenerRegistered = false
+        super.onFinishInput()
     }
 
     override fun onCreateInputView(): View {
@@ -78,9 +101,10 @@ class AIKeyboardService : InputMethodService() {
                 showAiPrompt()
             },
             { runWritingAction("Rewrite the selected text clearly and naturally.") },
-            { Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show() }
+            { Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show() },
+            { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ AI", "Rewrite", "🎙")
+        val toolbarLabels = listOf("✦ AI", "Rewrite", "🎙", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -107,7 +131,8 @@ class AIKeyboardService : InputMethodService() {
                     contentDescription = when (index) {
                         0 -> "Open AI prompt"
                         1 -> "Rewrite text with AI"
-                        else -> "Voice input"
+                        2 -> "Voice input"
+                        else -> "Open clipboard history"
                     }
                     setOnClickListener { view ->
                         view.isPressed = true
@@ -263,6 +288,132 @@ class AIKeyboardService : InputMethodService() {
             connection.endBatchEdit()
         }
         updateSuggestions()
+    }
+
+    private data class ClipboardEntry(val text: String, val pinned: Boolean)
+
+    private fun readClipboardHistory(): MutableList<ClipboardEntry> {
+        val raw = getSharedPreferences("ai_keyboard_clipboard", MODE_PRIVATE)
+            .getString("history", "[]").orEmpty()
+        return try {
+            val array = JSONArray(raw)
+            MutableList(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                ClipboardEntry(item.optString("text"), item.optBoolean("pinned"))
+            }.filter { it.text.isNotBlank() }.toMutableList()
+        } catch (_: Exception) {
+            mutableListOf()
+        }
+    }
+
+    private fun saveClipboardHistory(entries: List<ClipboardEntry>) {
+        val array = JSONArray()
+        entries.forEach { entry ->
+            array.put(JSONObject().put("text", entry.text).put("pinned", entry.pinned))
+        }
+        getSharedPreferences("ai_keyboard_clipboard", MODE_PRIVATE)
+            .edit().putString("history", array.toString()).apply()
+    }
+
+    private fun captureClipboard() {
+        if (isSensitiveField() || currentInputConnection == null) return
+        try {
+            val clip = clipboardManager.primaryClip ?: return
+            if (clip.itemCount == 0) return
+            val copied = clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
+            if (copied.isBlank() || copied.length > 5000) return
+            val entries = readClipboardHistory()
+            if (entries.firstOrNull()?.text == copied) return
+            val updated = mutableListOf(ClipboardEntry(copied, false))
+            updated.addAll(entries.filterNot { it.text == copied })
+            val pinned = updated.filter { it.pinned }
+            val unpinned = updated.filterNot { it.pinned }.take(20)
+            saveClipboardHistory((pinned + unpinned).take(30))
+        } catch (_: Exception) {
+            // Clipboard access can be restricted by the host app or Android version.
+        }
+    }
+
+    private fun showClipboardHistory() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Clipboard history is disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val entries = readClipboardHistory()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val scroll = ScrollView(this).apply {
+            addView(content)
+            setBackgroundColor(Color.rgb(18, 18, 18))
+        }
+        fun refreshRows() {
+            content.removeAllViews()
+            val current = readClipboardHistory()
+            if (current.isEmpty()) {
+                content.addView(TextView(this).apply {
+                    text = "No copied text yet. Copy some text and it will appear here."
+                    setTextColor(Color.LTGRAY)
+                    textSize = 14f
+                    setPadding(dp(8), dp(16), dp(8), dp(16))
+                })
+            }
+            current.forEach { entry ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                }
+                val itemText = TextView(this).apply {
+                    text = entry.text
+                    maxLines = 2
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        currentInputConnection?.commitText(entry.text, 1)
+                        updateSuggestions()
+                    }
+                }
+                val pin = TextView(this).apply {
+                    text = if (entry.pinned) "★" else "☆"
+                    textSize = 22f
+                    setTextColor(Color.rgb(130, 180, 255))
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    setOnClickListener {
+                        val changed = readClipboardHistory().map {
+                            if (it.text == entry.text) it.copy(pinned = !it.pinned) else it
+                        }
+                        saveClipboardHistory(changed)
+                        refreshRows()
+                    }
+                }
+                row.addView(itemText)
+                row.addView(pin)
+                content.addView(row)
+                content.addView(View(this).apply {
+                    setBackgroundColor(Color.DKGRAY)
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+            }
+        }
+        refreshRows()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Clipboard history")
+            .setView(scroll)
+            .setNeutralButton("Clear unpinned", null)
+            .setNegativeButton("Close", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                saveClipboardHistory(readClipboardHistory().filter { it.pinned })
+                refreshRows()
+            }
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
     }
 
     private fun isSensitiveField(): Boolean {
