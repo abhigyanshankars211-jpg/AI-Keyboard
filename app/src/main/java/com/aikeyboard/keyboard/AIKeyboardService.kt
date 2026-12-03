@@ -287,7 +287,8 @@ class AIKeyboardService : InputMethodService() {
                 cornerRadius = dp(22).toFloat()
             }
         )
-        dialog.findViewById<TextView>(android.R.id.alertTitle)?.setTextColor(whiteText)
+        val titleId = resources.getIdentifier("alertTitle", "id", "android")
+        if (titleId != 0) dialog.findViewById<TextView>(titleId)?.setTextColor(whiteText)
         dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(whiteText)
         listOf(
             AlertDialog.BUTTON_POSITIVE,
