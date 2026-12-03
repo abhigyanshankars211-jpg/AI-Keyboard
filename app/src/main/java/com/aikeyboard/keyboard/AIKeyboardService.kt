@@ -464,7 +464,7 @@ class AIKeyboardService : InputMethodService() {
         if (contextText.isBlank()) {
             Toast.makeText(
                 this,
-                "WhatsApp message ko Copy karo, phir keyboard par Reply dabao. Paste karne ki zaroorat nahi hai.",
+                "WhatsApp mein message ko long-press karke select karo, phir keyboard par Reply dabao. Agar text capture nahi hota, is WhatsApp version mein direct selection supported nahi ho sakta.",
                 Toast.LENGTH_LONG
             ).show()
             return
