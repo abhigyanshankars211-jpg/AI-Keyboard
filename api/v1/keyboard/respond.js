@@ -49,15 +49,15 @@ module.exports = async function handler(req, res) {
     return send(res, 503, { error: "AI service is not configured. Add FIREBASE_WEB_API_KEY in Vercel." });
   }
 
-  // Prefer the explicitly configured OpenRouter key, then the legacy providers.
-  const provider = openRouterApiKey ? "openrouter"
-    : (freeLlmBaseUrl && freeLlmApiKey) ? "freellmapi"
-    : openAiApiKey ? "openai"
-    : null;
+  // Try configured providers in order. Never call a paid provider unless explicitly configured.
+  const providers = [];
+  if (openRouterApiKey) providers.push("openrouter");
+  if (freeLlmBaseUrl && freeLlmApiKey) providers.push("freellmapi");
+  if (openAiApiKey) providers.push("openai");
 
-  if (!provider) {
+  if (providers.length === 0) {
     return send(res, 503, {
-      error: "AI service is not configured. Add OPENROUTER_API_KEY, or configure FreeLLMAPI/OpenAI in Vercel."
+      error: "No AI provider is configured. Add a free provider key and endpoint in Vercel to enable fallback."
     });
   }
 
@@ -93,134 +93,115 @@ module.exports = async function handler(req, res) {
       ? instruction.trim().slice(0, 1000)
       : "You are a helpful writing assistant. Follow the user's request and return only the useful result.";
 
-    let upstream;
-    let model;
+    const messages = [
+      { role: "system", content: safeInstruction },
+      { role: "user", content: prompt.trim() }
+    ];
+    const failures = [];
 
-    if (provider === "openrouter") {
-      model = (process.env.OPENROUTER_MODEL || "openrouter/free").trim();
-      upstream = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + openRouterApiKey,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://ai-keyboard-opal.vercel.app",
-          "X-Title": "AI Keyboard"
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: safeInstruction },
-            { role: "user", content: prompt.trim() }
-          ],
-          max_tokens: 1200,
-          stream: false
-        }),
-        signal: AbortSignal.timeout(45000)
-      });
-    } else if (provider === "freellmapi") {
-      const chatCompletionsUrl = freeLlmBaseUrl.endsWith("/v1")
-        ? freeLlmBaseUrl + "/chat/completions"
-        : freeLlmBaseUrl + "/v1/chat/completions";
-      model = (process.env.FREELLMAPI_MODEL || "auto").trim();
-      upstream = await fetch(chatCompletionsUrl, {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + freeLlmApiKey,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: safeInstruction },
-            { role: "user", content: prompt.trim() }
-          ],
-          max_tokens: 1200,
-          stream: false
-        }),
-        signal: AbortSignal.timeout(45000)
-      });
-    } else {
-      model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
-      upstream = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + openAiApiKey,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model,
-          instructions: safeInstruction,
-          input: prompt.trim(),
-          max_output_tokens: 1200,
-          store: false
-        }),
-        signal: AbortSignal.timeout(45000)
-      });
-    }
+    for (const provider of providers) {
+      try {
+        let upstream;
+        let model;
 
-    const data = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      const detail = data?.error?.message || data?.error || "The AI provider could not complete the request.";
-      const message = typeof detail === "string" ? detail : "The AI provider returned an error.";
-      return send(res, upstream.status === 429 ? 429 : 502, { error: message.slice(0, 400) });
-    }
-
-    let outputText = "";
-    if (provider === "openai") {
-      outputText = typeof data.output_text === "string" ? data.output_text.trim() : "";
-      if (!outputText && Array.isArray(data.output)) {
-        outputText = data.output
-          .filter(item => item?.type === "message" && item.role === "assistant")
-          .flatMap(item => Array.isArray(item.content) ? item.content : [])
-          .filter(part => part?.type === "output_text")
-          .map(part => typeof part.text === "string" ? part.text : "")
-          .join("\n")
-          .trim();
-      }
-    } else {
-      outputText = extractAssistantText(data);
-    }
-
-    // Some free OpenRouter routes occasionally return an empty first completion.
-    // Retry once before reporting a failure to the keyboard.
-    if (!outputText && provider === "openrouter") {
-      const retry = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": "Bearer " + openRouterApiKey,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://ai-keyboard-opal.vercel.app",
-          "X-Title": "AI Keyboard"
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: safeInstruction },
-            { role: "user", content: prompt.trim() }
-          ],
-          max_tokens: 1200,
-          stream: false
-        }),
-        signal: AbortSignal.timeout(30000)
-      });
-      const retryData = await retry.json().catch(() => ({}));
-      if (retry.ok) {
-        const retryText = extractAssistantText(retryData);
-        if (retryText) {
-          return send(res, 200, { text: retryText, provider, model: retryData.model || model, retried: true });
+        if (provider === "openrouter") {
+          model = (process.env.OPENROUTER_MODEL || "openrouter/free").trim();
+          upstream = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Authorization": "Bearer " + openRouterApiKey,
+              "Content-Type": "application/json",
+              "HTTP-Referer": "https://ai-keyboard-opal.vercel.app",
+              "X-Title": "AI Keyboard"
+            },
+            body: JSON.stringify({ model, messages, max_tokens: 1200, stream: false }),
+            signal: AbortSignal.timeout(30000)
+          });
+        } else if (provider === "freellmapi") {
+          const endpoint = freeLlmBaseUrl.endsWith("/v1")
+            ? freeLlmBaseUrl + "/chat/completions"
+            : freeLlmBaseUrl + "/v1/chat/completions";
+          model = (process.env.FREELLMAPI_MODEL || "auto").trim();
+          upstream = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Authorization": "Bearer " + freeLlmApiKey,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ model, messages, max_tokens: 1200, stream: false }),
+            signal: AbortSignal.timeout(30000)
+          });
+        } else {
+          model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
+          upstream = await fetch("https://api.openai.com/v1/responses", {
+            method: "POST",
+            headers: {
+              "Authorization": "Bearer " + openAiApiKey,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              model,
+              instructions: safeInstruction,
+              input: prompt.trim(),
+              max_output_tokens: 1200,
+              store: false
+            }),
+            signal: AbortSignal.timeout(30000)
+          });
         }
+
+        const data = await upstream.json().catch(() => ({}));
+        if (!upstream.ok) {
+          const detail = data?.error?.message || data?.error || "Provider request failed.";
+          const message = typeof detail === "string" ? detail : "Provider returned an error.";
+          failures.push(provider + ": " + message.slice(0, 180));
+          // A quota/rate-limit or temporary provider failure moves to the next configured provider.
+          if (upstream.status === 429 || upstream.status >= 500) continue;
+          // Configuration/auth errors should not be hidden by trying unrelated providers.
+          if (upstream.status === 401 || upstream.status === 403) continue;
+          continue;
+        }
+
+        let outputText = "";
+        if (provider === "openai") {
+          outputText = typeof data.output_text === "string" ? data.output_text.trim() : "";
+          if (!outputText && Array.isArray(data.output)) {
+            outputText = data.output
+              .filter(item => item?.type === "message" && item.role === "assistant")
+              .flatMap(item => Array.isArray(item.content) ? item.content : [])
+              .filter(part => part?.type === "output_text")
+              .map(part => typeof part.text === "string" ? part.text : "")
+              .join("\n")
+              .trim();
+          }
+        } else {
+          outputText = extractAssistantText(data);
+        }
+
+        if (outputText) {
+          return send(res, 200, {
+            text: outputText,
+            provider,
+            model: data.model || model,
+            fallbackUsed: providers.indexOf(provider) > 0
+          });
+        }
+        failures.push(provider + ": empty response");
+      } catch (error) {
+        failures.push(provider + ": " + (error?.name === "TimeoutError" ? "request timed out" : "connection failed"));
       }
     }
 
-    if (!outputText) {
-      const finishReason = data?.choices?.[0]?.finish_reason;
-      return send(res, 502, {
-        error: finishReason
-          ? "The AI provider returned an empty answer (finish reason: " + String(finishReason).slice(0, 40) + "). Please try again."
-          : "The AI provider returned an empty answer. Please try again."
+    const onlyOpenRouter = providers.length === 1 && providers[0] === "openrouter";
+    const quotaHit = failures.some(item => /rate.?limit|quota|free-models-per-day|daily limit/i.test(item));
+    if (onlyOpenRouter && quotaHit) {
+      return send(res, 429, {
+        error: "OpenRouter free daily limit is exhausted. No alternate free provider is configured yet."
       });
     }
-    return send(res, 200, { text: outputText, provider, model: data.model || model });
+    return send(res, 502, {
+      error: "All configured AI providers failed. " + failures.join(" | ").slice(0, 500)
+    });
   } catch (_) {
     return send(res, 502, { error: "Could not reach the AI service. Please try again." });
   }
