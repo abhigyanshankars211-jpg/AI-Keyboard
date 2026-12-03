@@ -16,6 +16,16 @@
         </activity>
 
         <service
+            android:name=".WhatsAppSelectionAccessibilityService"
+            android:label="AI Keyboard message selection"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/whatsapp_accessibility_service" />
+        </service>
+        <service
             android:name=".keyboard.AIKeyboardService"
             android:label="@string/keyboard_name"
             android:permission="android.permission.BIND_INPUT_METHOD"
