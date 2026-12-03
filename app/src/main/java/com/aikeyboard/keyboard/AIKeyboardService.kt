@@ -643,16 +643,19 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showAiPrompt(defaultInstruction: String = "Help me write or improve this text. Return the result only.") {
-        Toast.makeText(this, "AI tapped", Toast.LENGTH_SHORT).show()
+    private fun showAiPrompt(defaultInstruction: String = "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text.") {
         if (isSensitiveField()) {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
             return
         }
-        val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
+        val connection = currentInputConnection
+        val selected = connection?.getSelectedText(0)?.toString().orEmpty()
+        val beforeCursor = if (selected.isBlank()) connection?.getTextBeforeCursor(1200, 0)?.toString().orEmpty() else ""
+        val sourceText = selected.ifBlank { beforeCursor }
         val input = EditText(this).apply {
-            setText(selected)
-            hint = "Type a prompt or select text in the app first"
+            setText(sourceText)
+            setSelection(text.length)
+            hint = "Type a prompt, or select text in the app"
             minLines = 3
             maxLines = 7
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -680,7 +683,12 @@ class AIKeyboardService : InputMethodService() {
                 if (prompt.isBlank()) input.error = "Enter text first"
                 else {
                     dialog.dismiss()
-                    requestAi(prompt, defaultInstruction)
+                    requestAi(
+                        prompt,
+                        defaultInstruction,
+                        replaceBeforeCursor = selected.isBlank() && beforeCursor.isNotBlank(),
+                        originalTextToReplace = sourceText.takeIf { it.isNotBlank() }
+                    )
                 }
             }
         }
@@ -688,7 +696,12 @@ class AIKeyboardService : InputMethodService() {
         dialog.show()
     }
 
-    private fun requestAi(prompt: String, instruction: String, replaceBeforeCursor: Boolean = false) {
+    private fun requestAi(
+        prompt: String,
+        instruction: String,
+        replaceBeforeCursor: Boolean = false,
+        originalTextToReplace: String? = null
+    ) {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
         val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
@@ -707,7 +720,7 @@ class AIKeyboardService : InputMethodService() {
                 val result = OpenAIProvider(backendUrl) { token }.generate(AIRequest(prompt = prompt, instruction = instruction))
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
-                    is AIResult.Success -> showAiResult(result.text, prompt, replaceBeforeCursor)
+                    is AIResult.Success -> showAiResult(result.text, originalTextToReplace ?: prompt, replaceBeforeCursor)
                     is AIResult.Failure -> showAiError(result.message)
                 }
             } catch (error: Exception) {
