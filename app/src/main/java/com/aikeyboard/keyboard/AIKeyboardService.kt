@@ -259,7 +259,7 @@ class AIKeyboardService : InputMethodService() {
                 Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
             }
         }
-        dialog.window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+        attachDialogToKeyboard(dialog)
         dialog.show()
     }
 
