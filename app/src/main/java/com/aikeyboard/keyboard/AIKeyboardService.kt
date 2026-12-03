@@ -435,41 +435,32 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Smart Reply is disabled in password fields.", Toast.LENGTH_LONG).show()
             return
         }
-        val connection = currentInputConnection ?: run {
-            Toast.makeText(this, "Open a message field first.", Toast.LENGTH_SHORT).show()
+        if (currentInputConnection == null) {
+            Toast.makeText(this, "Open the reply/message box first, then tap Smart Reply.", Toast.LENGTH_LONG).show()
             return
         }
-        // Smart Reply must use a newly selected incoming message for every request.
-        // Never silently reuse old clipboard text or a previously captured accessibility selection.
-        val selectedMessage = connection.getSelectedText(0)?.toString()?.trim().orEmpty()
+
+        // This text comes only from a recent explicit selection/long-press in any app.
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
         val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
-        val lastReplyRequestedAt = accessPrefs.getLong("last_reply_requested_at", 0L)
-        val freshAccessibilityMessage = accessibilityMessage.takeIf {
-            it.isNotBlank() &&
-            capturedAt > lastReplyRequestedAt &&
-            System.currentTimeMillis() - capturedAt < 120_000L
+        val age = System.currentTimeMillis() - capturedAt
+        val contextText = accessibilityMessage.takeIf {
+            it.isNotBlank() && age in 0L..180_000L
         }.orEmpty()
-        val contextText = when {
-            freshAccessibilityMessage.isNotBlank() -> freshAccessibilityMessage
-            selectedMessage.isNotBlank() -> selectedMessage
-            else -> ""
-        }
+
         if (contextText.isBlank()) {
             Toast.makeText(
                 this,
-                "Har naye reply ke liye incoming message ko long-press karke select karo, phir Reply dabao. Purana message ya clipboard text reuse nahi hoga.",
+                "Select or long-press the incoming message in the app, then open the message box and tap Reply. This works only in apps that expose selected text to Android.",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
-        val requestStartedAt = System.currentTimeMillis()
-        accessPrefs.edit()
-            .putLong("last_reply_requested_at", requestStartedAt)
-            .remove("selected_message")
-            .remove("captured_at")
-            .apply()
+
+        // Consume the selection so an old message is never silently reused.
+        accessPrefs.edit().remove("selected_message").remove("captured_at").apply()
+
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
         val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
@@ -477,8 +468,9 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Save your backend URL and sign in first.", Toast.LENGTH_LONG).show()
             return
         }
+
         val loading = ProgressDialog(this).apply {
-            setMessage("Creating smart replies…")
+            setMessage("Creating 3 smart replies…")
             setCancelable(false)
         }
         attachDialogToKeyboard(loading)
@@ -487,12 +479,12 @@ class AIKeyboardService : InputMethodService() {
             try {
                 val request = AIRequest(
                     prompt = contextText,
-                    instruction = "The user selected an incoming message and wants to reply to it. Suggest exactly 3 warm, friendly, natural, context-appropriate replies to that message. Match the language and style of the selected message (including Hinglish if appropriate). Keep replies concise and conversational, not robotic or overly formal. Each reply must be on its own line, numbered 1., 2., 3. Do not invent personal facts or claim actions the user has not confirmed."
+                    instruction = "Write exactly three distinct, short, natural replies to this incoming message. Match its language and style, including Hinglish. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
                 )
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
-                    is AIResult.Success -> showSmartReplyOptions(result.text, connection)
+                    is AIResult.Success -> showSmartReplyOptions(result.text)
                     is AIResult.Failure -> showAiError(result.message)
                 }
             } catch (error: Exception) {
@@ -502,10 +494,11 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showSmartReplyOptions(raw: String, targetConnection: android.view.inputmethod.InputConnection) {
+    private fun showSmartReplyOptions(raw: String) {
         val replies = raw.lines()
-            .map { it.trim().replace(Regex("^[-*•]?\\s*\\d+[.)]?\\s*"), "").trim().trim('"') }
+            .map { it.trim().replace(Regex("^[\\\\s]*([-*•]|\\\\d+[.)])?\\\\s*"), "").trim().trim('"') }
             .filter { it.isNotBlank() }
+            .distinct()
             .take(3)
         if (replies.isEmpty()) {
             showAiError("No reply suggestions were returned. Please try again.")
@@ -533,8 +526,9 @@ class AIKeyboardService : InputMethodService() {
             .setTitle("Choose a smart reply")
             .setAdapter(replyAdapter) { dialogInterface, which ->
                 val reply = replies[which]
+                val activeConnection = currentInputConnection
                 val inserted = try {
-                    targetConnection.commitText(reply, 1)
+                    activeConnection?.commitText(reply, 1) == true
                 } catch (_: Exception) {
                     false
                 }
@@ -545,7 +539,7 @@ class AIKeyboardService : InputMethodService() {
                 } else {
                     val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Smart reply", reply))
-                    Toast.makeText(this, "Could not insert here. Reply copied—paste it manually.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Text field unavailable. Reply copied—paste it manually.", Toast.LENGTH_LONG).show()
                     dialogInterface.dismiss()
                 }
             }
