@@ -9,6 +9,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Color
+import android.view.MotionEvent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
@@ -102,10 +103,10 @@ class AIKeyboardService : InputMethodService() {
                 showAiPrompt()
             },
             { showWritingTools() },
-            { Toast.makeText(this@AIKeyboardService, "Voice input is coming soon.", Toast.LENGTH_SHORT).show() },
+            { requestSmartReplies() },
             { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ AI", "AI Write", "🎙", "Clipboard")
+        val toolbarLabels = listOf("✦ AI", "AI Write", "Reply", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -132,7 +133,7 @@ class AIKeyboardService : InputMethodService() {
                     contentDescription = when (index) {
                         0 -> "Open AI prompt"
                         1 -> "Open AI writing tools"
-                        2 -> "Voice input"
+                        2 -> "Generate smart replies"
                         else -> "Open clipboard history"
                     }
                     setOnClickListener { view ->
@@ -428,6 +429,81 @@ class AIKeyboardService : InputMethodService() {
         }
         return fieldClass == InputType.TYPE_CLASS_NUMBER &&
             variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    }
+
+    private fun requestSmartReplies() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Smart Reply is disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val connection = currentInputConnection ?: run {
+            Toast.makeText(this, "Open a message field first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val contextText = connection.getTextBeforeCursor(700, 0)?.toString().orEmpty().trim()
+        if (contextText.isBlank()) {
+            Toast.makeText(this, "Add or select a message context first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val backendUrl = prefs.getString("backend_url", "").orEmpty()
+        val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
+        if (backendUrl.isBlank() || token.isBlank()) {
+            Toast.makeText(this, "Save your backend URL and sign in first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val loading = ProgressDialog(this).apply {
+            setMessage("Creating smart replies…")
+            setCancelable(false)
+        }
+        attachDialogToKeyboard(loading)
+        loading.show()
+        serviceScope.launch {
+            try {
+                val request = AIRequest(
+                    prompt = contextText,
+                    instruction = "Suggest exactly 3 short, natural reply options to the latest message in this conversation. Keep each reply on its own line, number them 1., 2., 3. Do not repeat the conversation. Match its language and tone. Do not invent personal facts."
+                )
+                val result = OpenAIProvider(backendUrl) { token }.generate(request)
+                if (loading.isShowing) loading.dismiss()
+                when (result) {
+                    is AIResult.Success -> showSmartReplyOptions(result.text)
+                    is AIResult.Failure -> showAiError(result.message)
+                }
+            } catch (error: Exception) {
+                if (loading.isShowing) loading.dismiss()
+                showAiError(error.message ?: "Could not generate smart replies.")
+            }
+        }
+    }
+
+    private fun showSmartReplyOptions(raw: String) {
+        val replies = raw.lines()
+            .map { it.trim().replace(Regex("^[-*•]?\\s*\\d+[.)]?\\s*"), "").trim().trim('"') }
+            .filter { it.isNotBlank() }
+            .take(3)
+        if (replies.isEmpty()) {
+            showAiError("No reply suggestions were returned. Please try again.")
+            return
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Choose a smart reply")
+            .setItems(replies.toTypedArray()) { _, which ->
+                currentInputConnection?.commitText(replies[which], 1)
+                updateSuggestions()
+            }
+            .setNegativeButton("Close", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
+        val list = dialog.listView
+        for (index in 0 until list.childCount) {
+            (list.getChildAt(index) as? TextView)?.apply {
+                setTextColor(Color.WHITE)
+                textSize = 16f
+            }
+        }
     }
 
     private fun showWritingTools() {
@@ -736,6 +812,22 @@ class AIKeyboardService : InputMethodService() {
         minimumWidth = 0
         isClickable = true
         isFocusable = false
+        val normalColor = if (special) specialColor else keyColor
+        val pressedColor = if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135)
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.animate().scaleX(0.94f).scaleY(0.90f).alpha(0.78f).setDuration(55).start()
+                    background = roundedKey(pressedColor, 10)
+                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(90).start()
+                    background = roundedKey(normalColor, 10)
+                }
+            }
+            false
+        }
         setOnClickListener { action() }
     }
 
