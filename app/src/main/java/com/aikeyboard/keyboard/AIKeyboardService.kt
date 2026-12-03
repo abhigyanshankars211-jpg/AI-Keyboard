@@ -144,10 +144,12 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun attachDialogToKeyboard(dialog: android.app.Dialog) {
-        val imeToken = window?.window?.decorView?.windowToken ?: currentInputView?.windowToken
+        val imeToken = window?.window?.decorView?.windowToken
         dialog.window?.apply {
             setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
-            if (imeToken != null) setToken(imeToken)
+            if (imeToken != null) {
+                attributes = attributes.apply { token = imeToken }
+            }
         }
     }
 
