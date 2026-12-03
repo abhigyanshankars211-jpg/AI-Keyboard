@@ -244,7 +244,10 @@ class AIKeyboardService : InputMethodService() {
             setTextColor(Color.WHITE)
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        val scroll = ScrollView(this).apply { addView(output) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(18, 18, 18))
+            addView(output)
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle("OpenAI result")
             .setView(scroll)
@@ -271,6 +274,28 @@ class AIKeyboardService : InputMethodService() {
         }
         attachDialogToKeyboard(dialog)
         dialog.show()
+        applyDarkDialog(dialog)
+    }
+
+    private fun applyDarkDialog(dialog: AlertDialog) {
+        val darkBackground = Color.rgb(18, 18, 18)
+        val whiteText = Color.WHITE
+        val accent = Color.rgb(130, 180, 255)
+        dialog.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                setColor(darkBackground)
+                cornerRadius = dp(22).toFloat()
+            }
+        )
+        dialog.findViewById<TextView>(android.R.id.alertTitle)?.setTextColor(whiteText)
+        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(whiteText)
+        listOf(
+            AlertDialog.BUTTON_POSITIVE,
+            AlertDialog.BUTTON_NEGATIVE,
+            AlertDialog.BUTTON_NEUTRAL
+        ).forEach { which ->
+            dialog.getButton(which)?.setTextColor(accent)
+        }
     }
 
     private fun renderKeys() {
