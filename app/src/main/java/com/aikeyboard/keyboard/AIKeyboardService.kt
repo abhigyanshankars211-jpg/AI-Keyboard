@@ -486,9 +486,27 @@ class AIKeyboardService : InputMethodService() {
             showAiError("No reply suggestions were returned. Please try again.")
             return
         }
+        val replyAdapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_list_item_1,
+            replies
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val item = (convertView as? TextView) ?: TextView(this@AIKeyboardService)
+                item.text = getItem(position)
+                item.textSize = 17f
+                item.setTextColor(Color.WHITE)
+                item.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                item.gravity = Gravity.CENTER_VERTICAL
+                item.setPadding(dp(24), dp(14), dp(20), dp(14))
+                item.minHeight = dp(58)
+                item.setBackgroundColor(Color.rgb(18, 18, 18))
+                return item
+            }
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Choose a smart reply")
-            .setItems(replies.toTypedArray()) { _, which ->
+            .setAdapter(replyAdapter) { _, which ->
                 currentInputConnection?.commitText(replies[which], 1)
                 updateSuggestions()
             }
@@ -497,13 +515,6 @@ class AIKeyboardService : InputMethodService() {
         attachDialogToKeyboard(dialog)
         dialog.show()
         applyDarkDialog(dialog)
-        val list = dialog.listView
-        for (index in 0 until list.childCount) {
-            (list.getChildAt(index) as? TextView)?.apply {
-                setTextColor(Color.WHITE)
-                textSize = 16f
-            }
-        }
     }
 
     private fun showWritingTools() {
