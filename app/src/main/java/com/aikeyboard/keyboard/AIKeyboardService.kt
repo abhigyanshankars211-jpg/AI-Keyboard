@@ -355,11 +355,17 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
         text = label
-        textSize = if (label.length == 1) 22f else 13f
+        textSize = if (label.length == 1) 21f else 14f
+        gravity = Gravity.CENTER
+        includeFontPadding = false
         setTextColor(labelColor)
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         background = roundedKey(if (special) specialColor else keyColor, 10)
         setPadding(0, 0, 0, 0)
+        minHeight = 0
+        minimumHeight = 0
+        minWidth = 0
+        minimumWidth = 0
         isClickable = true
         isFocusable = false
         setOnClickListener { action() }
