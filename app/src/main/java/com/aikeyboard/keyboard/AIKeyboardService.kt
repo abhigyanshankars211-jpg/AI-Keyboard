@@ -7,6 +7,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -24,11 +28,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var symbols = false
     private lateinit var keysContainer: LinearLayout
+    private lateinit var suggestionContainer: LinearLayout
+    private val suggestionViews = mutableListOf<TextView>()
+    private var spellCheckerSession: SpellCheckerSession? = null
+    private var requestedWord: String = ""
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val panelColor = Color.rgb(25, 27, 40)
@@ -37,8 +46,15 @@ class AIKeyboardService : InputMethodService() {
     private val labelColor = Color.rgb(239, 241, 250)
 
     override fun onDestroy() {
+        spellCheckerSession?.close()
+        spellCheckerSession = null
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        updateSuggestions()
     }
 
     override fun onCreateInputView(): View {
@@ -100,10 +116,119 @@ class AIKeyboardService : InputMethodService() {
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
 
+        suggestionContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        repeat(3) {
+            val suggestion = TextView(this).apply {
+                textSize = 14f
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(labelColor)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                isClickable = true
+                setOnClickListener {
+                    val word = text?.toString().orEmpty()
+                    if (word.isNotBlank()) replaceCurrentWord(word)
+                }
+            }
+            suggestionViews.add(suggestion)
+            suggestionContainer.addView(suggestion, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }
+        panel.addView(suggestionContainer)
+
         keysContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(keysContainer)
         renderKeys()
+        ensureSpellCheckerSession()
+        updateSuggestions()
         return panel
+    }
+
+    private fun ensureSpellCheckerSession() {
+        if (spellCheckerSession != null) return
+        try {
+            val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager ?: return
+            spellCheckerSession = manager.newSpellCheckerSession(
+                null,
+                Locale.getDefault(),
+                object : SpellCheckerSession.SpellCheckerSessionListener {
+                    override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
+                        val word = requestedWord
+                        val options = results.firstOrNull()?.let { result ->
+                            (0 until result.suggestionsCount)
+                                .mapNotNull { result.getSuggestionAt(it) }
+                                .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
+                                .distinct()
+                                .take(3)
+                        }.orEmpty()
+                        runOnUiThread {
+                            if (word.isNotBlank() && word == currentWordBeforeCursor()) {
+                                showSuggestionOptions(options)
+                            }
+                        }
+                    }
+
+                    override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) {
+                        // Suggestions are requested one word at a time.
+                    }
+                },
+                true
+            )
+        } catch (_: Exception) {
+            spellCheckerSession = null
+        }
+    }
+
+    private fun currentWordBeforeCursor(): String {
+        val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
+        return Regex("[\\p{L}']+$").find(before)?.value.orEmpty()
+    }
+
+    private fun updateSuggestions() {
+        if (!::suggestionContainer.isInitialized) return
+        if (isSensitiveField() || symbols || currentInputConnection == null) {
+            requestedWord = ""
+            showSuggestionOptions(emptyList())
+            return
+        }
+        val word = currentWordBeforeCursor()
+        if (word.length < 2) {
+            requestedWord = ""
+            showSuggestionOptions(emptyList())
+            return
+        }
+        requestedWord = word
+        ensureSpellCheckerSession()
+        try {
+            spellCheckerSession?.getSuggestions(TextInfo(word), 3)
+        } catch (_: Exception) {
+            showSuggestionOptions(emptyList())
+        }
+    }
+
+    private fun showSuggestionOptions(options: List<String>) {
+        if (!::suggestionContainer.isInitialized) return
+        if (options.isEmpty()) {
+            suggestionContainer.visibility = View.GONE
+            suggestionViews.forEach { it.text = "" }
+            return
+        }
+        suggestionContainer.visibility = View.VISIBLE
+        suggestionViews.forEachIndexed { index, view ->
+            view.text = options.getOrNull(index).orEmpty()
+            view.visibility = if (index < options.size) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun replaceCurrentWord(replacement: String) {
+        val word = currentWordBeforeCursor()
+        if (word.isBlank()) return
+        currentInputConnection?.deleteSurroundingText(word.length, 0)
+        currentInputConnection?.commitText(replacement, 1)
+        updateSuggestions()
     }
 
     private fun isSensitiveField(): Boolean {
@@ -321,6 +446,7 @@ class AIKeyboardService : InputMethodService() {
             }
             if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
                 currentInputConnection?.deleteSurroundingText(1, 0)
+                updateSuggestions()
             }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
         }
@@ -335,7 +461,10 @@ class AIKeyboardService : InputMethodService() {
         }, keyParams(1.45f))
         bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
         bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
-        bottom.addView(keyButton("") { currentInputConnection?.commitText(" ", 1) }, keyParams(4.1f))
+        bottom.addView(keyButton("") {
+            currentInputConnection?.commitText(" ", 1)
+            updateSuggestions()
+        }, keyParams(4.1f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
@@ -347,6 +476,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun commit(value: String) {
         currentInputConnection?.commitText(value, 1)
+        updateSuggestions()
         if (shifted) {
             shifted = false
             renderKeys()
