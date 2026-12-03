@@ -3,6 +3,8 @@ package com.aikeyboard.keyboard
 import android.app.AlertDialog
 import android.app.ProgressDialog
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -164,7 +166,7 @@ class AIKeyboardService : InputMethodService() {
                                 .distinct()
                                 .take(3)
                         }.orEmpty()
-                        runOnUiThread {
+                        Handler(Looper.getMainLooper()).post {
                             if (word.isNotBlank() && word == currentWordBeforeCursor()) {
                                 showSuggestionOptions(options)
                             }
