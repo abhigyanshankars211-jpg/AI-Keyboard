@@ -40,6 +40,7 @@ module.exports = async function handler(req, res) {
   }
 
   const firebaseApiKey = (process.env.FIREBASE_WEB_API_KEY || "").trim();
+  const geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
   const openRouterApiKey = (process.env.OPENROUTER_API_KEY || "").trim();
   const freeLlmBaseUrl = (process.env.FREELLMAPI_BASE_URL || "").trim().replace(/\/+$/, "");
   const freeLlmApiKey = (process.env.FREELLMAPI_API_KEY || "").trim();
@@ -51,6 +52,7 @@ module.exports = async function handler(req, res) {
 
   // Try configured providers in order. Never call a paid provider unless explicitly configured.
   const providers = [];
+  if (geminiApiKey) providers.push("gemini");
   if (openRouterApiKey) providers.push("openrouter");
   if (freeLlmBaseUrl && freeLlmApiKey) providers.push("freellmapi");
   // Paid OpenAI is excluded from fallback unless the owner explicitly opts in.
@@ -107,7 +109,22 @@ module.exports = async function handler(req, res) {
         let upstream;
         let model;
 
-        if (provider === "openrouter") {
+        if (provider === "gemini") {
+          model = (process.env.GEMINI_MODEL || "gemini-3.1-flash-lite").trim();
+          upstream = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(geminiApiKey),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: safeInstruction }] },
+                contents: [{ role: "user", parts: [{ text: prompt.trim() }] }],
+                generationConfig: { maxOutputTokens: 1200, temperature: 0.7 }
+              }),
+              signal: AbortSignal.timeout(30000)
+            }
+          );
+        } else if (provider === "openrouter") {
           model = (process.env.OPENROUTER_MODEL || "openrouter/free").trim();
           upstream = await fetch("https://openrouter.ai/api/v1/chat/completions", {
             method: "POST",
@@ -166,7 +183,11 @@ module.exports = async function handler(req, res) {
         }
 
         let outputText = "";
-        if (provider === "openai") {
+        if (provider === "gemini") {
+          outputText = Array.isArray(data?.candidates?.[0]?.content?.parts)
+            ? data.candidates[0].content.parts.map(part => typeof part.text === "string" ? part.text : "").join("\\n").trim()
+            : "";
+        } else if (provider === "openai") {
           outputText = typeof data.output_text === "string" ? data.output_text.trim() : "";
           if (!outputText && Array.isArray(data.output)) {
             outputText = data.output
@@ -195,11 +216,10 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    const onlyOpenRouter = providers.length === 1 && providers[0] === "openrouter";
-    const quotaHit = failures.some(item => /rate.?limit|quota|free-models-per-day|daily limit/i.test(item));
-    if (onlyOpenRouter && quotaHit) {
+    const quotaHit = failures.some(item => /rate.?limit|quota|free-models-per-day|daily limit|resource_exhausted/i.test(item));
+    if (quotaHit) {
       return send(res, 429, {
-        error: "OpenRouter free daily limit is exhausted. No alternate free provider is configured yet."
+        error: "Configured free AI providers have reached their current quota. Please retry after the provider quota resets."
       });
     }
     return send(res, 502, {
