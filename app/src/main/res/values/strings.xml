@@ -3,4 +3,5 @@
     <string name="app_name">AI Keyboard</string>
     <string name="keyboard_name">AI Keyboard</string>
     <string name="ime_subtype_en">English (US)</string>
+    <string name="whatsapp_selection_accessibility_description">Optional: capture text from WhatsApp long-press or text-selection events for Smart Reply.</string>
 </resources>
