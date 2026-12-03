@@ -113,22 +113,19 @@ class AIKeyboardService : InputMethodService() {
             isClickable = false
             isFocusable = false
             toolbarLabels.forEachIndexed { index, label ->
-                val actionButton = android.widget.Button(this@AIKeyboardService).apply {
+                val actionButton = TextView(this@AIKeyboardService).apply {
                     text = label
                     textSize = 14f
                     gravity = Gravity.CENTER
+                    includeFontPadding = false
                     setTextColor(labelColor)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     background = roundedKey(specialColor, 10)
-                    isAllCaps = false
                     isClickable = true
                     isFocusable = true
                     isEnabled = true
-                    minHeight = 0
-                    minimumHeight = 0
-                    minWidth = 0
-                    minimumWidth = 0
-                    stateListAnimator = null
+                    minHeight = dp(44)
+                    minimumHeight = dp(44)
                     setPadding(dp(4), 0, dp(4), 0)
                     contentDescription = when (index) {
                         0 -> "Open AI prompt"
@@ -136,8 +133,10 @@ class AIKeyboardService : InputMethodService() {
                         2 -> "Generate smart replies"
                         else -> "Open clipboard history"
                     }
-                    setOnClickListener { view ->
-                        view.isPressed = true
+                    setOnClickListener {
+                        if (index == 2) {
+                            Toast.makeText(this@AIKeyboardService, "Reply tapped", Toast.LENGTH_SHORT).show()
+                        }
                         toolbarActions[index].invoke()
                     }
                 }
