@@ -15,8 +15,8 @@ android {
         versionName = "0.1.0"
         val firebaseApiKey = System.getenv("FIREBASE_WEB_API_KEY") ?: ""
         val backendBaseUrl = System.getenv("BACKEND_BASE_URL") ?: "https://ai-keyboard-opal.vercel.app"
-        buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"\${firebaseApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
-        buildConfigField("String", "BACKEND_BASE_URL", "\"\${backendBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"${firebaseApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "BACKEND_BASE_URL", "\"${backendBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
 
     signingConfigs {
