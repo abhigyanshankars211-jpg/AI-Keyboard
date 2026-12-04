@@ -563,9 +563,14 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showSmartReplyOptions(raw: String) {
+    private fun showSmartReplyOptions(
+        raw: String,
+        provider: String?,
+        model: String?,
+        fallbackUsed: Boolean
+    ) {
         val replies = raw.lines()
-            .map { it.trim().replace(Regex("^[\\\\s]*([-*•]|\\\\d+[.)])?\\\\s*"), "").trim().trim('"') }
+            .map { it.trim().replace(Regex("""^\s*(?:[-*•]|\d+[.)])?\s*"""), "").trim().trim('"') }
             .filter { it.isNotBlank() }
             .distinct()
             .take(3)
