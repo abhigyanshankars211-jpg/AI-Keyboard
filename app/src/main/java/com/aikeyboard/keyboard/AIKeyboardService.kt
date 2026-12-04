@@ -824,7 +824,7 @@ class AIKeyboardService : InputMethodService() {
         originalPrompt: String,
         replaceBeforeCursor: Boolean,
         provider: String?,
-        model: String?,
+        modelName: String?,
         fallbackUsed: Boolean
     ) {
         val output = TextView(this).apply {
@@ -845,9 +845,9 @@ class AIKeyboardService : InputMethodService() {
             })
             .setView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                if (!model.isNullOrBlank()) {
+                if (!modelName.isNullOrBlank()) {
                     addView(TextView(this@AIKeyboardService).apply {
-                        text = model
+                        this.text = modelName
                         textSize = 11f
                         setTextColor(Color.LTGRAY)
                         setPadding(dp(16), dp(8), dp(16), 0)
