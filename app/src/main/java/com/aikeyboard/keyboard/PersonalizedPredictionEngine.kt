@@ -19,9 +19,9 @@ internal class PersonalizedPredictionEngine(context: Context) {
         val updates = JSONObject()
         for (index in 1 until tokens.size) {
             val key = if (index >= 2) {
-                "2|\${tokens[index - 2]}|\${tokens[index - 1]}"
+                "2|\${tokens[index - 2]}|\${tokens[index - 1]}|\${tokens[index]}"
             } else {
-                "1|\${tokens[index - 1]}"
+                "1|\${tokens[index - 1]}|\${tokens[index]}"
             }
             updates.put(key, 1)
         }
@@ -51,11 +51,19 @@ internal class PersonalizedPredictionEngine(context: Context) {
         val tokens = tokenize(textBeforeCursor).takeLast(2)
         if (tokens.isEmpty()) return emptyList()
         val stored = try { JSONObject(prefs.getString(countsKey, "{}").orEmpty()) } catch (_: Exception) { JSONObject() }
-        val contextKey = if (tokens.size >= 2) "2|\${tokens[0]}|\${tokens[1]}" else "1|\${tokens[0]}"
-        val prefix = "$contextKey|"
+        val contextKey = if (tokens.size >= 2) "2|\${tokens[0]}|\${tokens[1]}|" else "1|\${tokens[0]}|"
+        val matches = stored.keys().asSequence()
+            .filter { it.startsWith(contextKey) }
+            .map { it.removePrefix(contextKey) to stored.optInt(it, 0) }
+            .filter { it.first.isNotBlank() }
+            .sortedByDescending { it.second }
+            .toList()
+        if (matches.isNotEmpty()) return matches.map { it.first }.distinct().take(limit)
+        if (tokens.size < 2) return emptyList()
+        val fallbackKey = "1|\${tokens.last()}|"
         return stored.keys().asSequence()
-            .filter { it.startsWith(prefix) }
-            .map { it.removePrefix(prefix) to stored.optInt(it, 0) }
+            .filter { it.startsWith(fallbackKey) }
+            .map { it.removePrefix(fallbackKey) to stored.optInt(it, 0) }
             .filter { it.first.isNotBlank() }
             .sortedByDescending { it.second }
             .map { it.first }
