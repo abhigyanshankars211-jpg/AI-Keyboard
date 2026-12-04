@@ -46,6 +46,8 @@ class AIKeyboardService : InputMethodService() {
     private var spellCheckerSession: SpellCheckerSession? = null
     private var requestedWord: String = ""
     private var suggestionRequestSequence: Int = 0
+    private val autoSpaceHandler = Handler(Looper.getMainLooper())
+    private var pendingAutoSpace: Runnable? = null
     private var clipboardListenerRegistered = false
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
@@ -272,6 +274,7 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun deleteBackward() {
+        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         val connection = currentInputConnection ?: return
         connection.beginBatchEdit()
         try {
@@ -846,12 +849,33 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun commit(value: String) {
+        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         currentInputConnection?.commitText(value, 1)
+        if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         updateSuggestions()
         if (shifted) {
             shifted = false
             renderKeys()
         }
+    }
+
+    private fun scheduleAutoSpace() {
+        val enabled = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("auto_space_enabled", true)
+        if (!enabled || isSensitiveField()) return
+
+        val wordAtSchedule = currentWordBeforeCursor()
+        if (wordAtSchedule.isBlank()) return
+        val task = Runnable {
+            val connection = currentInputConnection ?: return@Runnable
+            if (isSensitiveField() || currentWordBeforeCursor() != wordAtSchedule) return@Runnable
+            val nextChar = connection.getTextAfterCursor(1, 0)?.toString().orEmpty()
+            if (nextChar.isNotEmpty() && (nextChar.first().isWhitespace() || !Character.isLetterOrDigit(nextChar.first()))) return@Runnable
+            connection.commitText(" ", 1)
+            updateSuggestions()
+        }
+        pendingAutoSpace = task
+        autoSpaceHandler.postDelayed(task, 700L)
     }
 
     private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
