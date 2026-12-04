@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.aikeyboard.ai.FirebaseAuthClient
@@ -154,6 +155,23 @@ class MainActivity : Activity() {
         status.background = rounded(fieldSurface, 12)
         accountCard.addView(status)
         content.addView(accountCard, marginParams(bottom = 16))
+
+        val typingCard = card()
+        typingCard.addView(sectionTitle("TYPING PREFERENCES"))
+        typingCard.addView(label("Automatically add a space after a short pause when you finish a word. Supports English, Hindi and Hinglish text.", 13f, textMuted, false),
+            marginParams(top = 6, bottom = 10))
+        val autoSpaceSwitch = Switch(this).apply {
+            text = "Auto Space"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("auto_space_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("auto_space_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Auto Space ON" else "Auto Space OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(autoSpaceSwitch)
+        content.addView(typingCard, marginParams(bottom = 16))
 
         val keyboardCard = card()
         keyboardCard.addView(sectionTitle("ENABLE YOUR KEYBOARD"))
