@@ -979,8 +979,8 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
         bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
         bottom.addView(keyButton("") {
-            currentInputConnection?.commitText(" ", 1)
-            updateSuggestions()
+            // Route space to the prompt editor while Ask AI is open.
+            commit(" ")
         }, keyParams(4.1f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
