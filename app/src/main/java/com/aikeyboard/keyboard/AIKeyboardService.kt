@@ -48,6 +48,7 @@ class AIKeyboardService : InputMethodService() {
     private var suggestionRequestSequence: Int = 0
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionRequest: Runnable? = null
+    private val personalizedPrediction by lazy { PersonalizedPredictionEngine(this) }
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -168,7 +169,16 @@ class AIKeyboardService : InputMethodService() {
                 isClickable = true
                 setOnClickListener {
                     val word = text?.toString().orEmpty()
-                    if (word.isNotBlank()) replaceCurrentWord(word)
+                    if (word.isNotBlank()) {
+                        replaceCurrentWord(word)
+                    } else if (!isSensitiveField()) {
+                        val prediction = text?.toString().orEmpty()
+                        if (prediction.isNotBlank()) {
+                            currentInputConnection?.commitText(prediction + " ", 1)
+                            currentInputConnection?.getTextBeforeCursor(300, 0)?.toString()?.let(personalizedPrediction::learn)
+                            updateSuggestions()
+                        }
+                    }
                 }
             }
             suggestionViews.add(suggestion)
@@ -243,6 +253,12 @@ class AIKeyboardService : InputMethodService() {
         }
 
         val word = currentWordBeforeCursor()
+        if (word.isBlank()) {
+            requestedWord = ""
+            val contextText = currentInputConnection?.getTextBeforeCursor(300, 0)?.toString().orEmpty().trimEnd()
+            showSuggestionOptions(personalizedPrediction.predict(contextText))
+            return
+        }
         if (word.length < 2) {
             requestedWord = ""
             showSuggestionOptions(emptyList())
@@ -977,6 +993,7 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
         bottom.addView(keyButton("") {
             currentInputConnection?.commitText(" ", 1)
+            currentInputConnection?.getTextBeforeCursor(300, 0)?.toString()?.let(personalizedPrediction::learn)
             updateSuggestions()
         }, keyParams(4.1f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
@@ -991,6 +1008,9 @@ class AIKeyboardService : InputMethodService() {
     private fun commit(value: String) {
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         currentInputConnection?.commitText(value, 1)
+        if (value.any { it.isWhitespace() || !it.isLetterOrDigit() }) {
+            currentInputConnection?.getTextBeforeCursor(300, 0)?.toString()?.let(personalizedPrediction::learn)
+        }
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         updateSuggestions()
         if (shifted) {
