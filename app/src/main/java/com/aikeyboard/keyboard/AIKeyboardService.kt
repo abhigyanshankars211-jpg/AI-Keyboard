@@ -731,6 +731,24 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
+    private fun attachAiPromptDialogToKeyboard(dialog: AlertDialog) {
+        val imeToken = window?.window?.decorView?.windowToken
+        dialog.window?.apply {
+            setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+            if (imeToken != null) {
+                attributes = attributes.apply { token = imeToken }
+            }
+            // Let taps on the visible IME keyboard reach the keyboard window
+            // instead of treating them as outside-dialog cancellation.
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            )
+        }
+        dialog.setCanceledOnTouchOutside(false)
+    }
+
     private fun showAiPrompt(defaultInstruction: String = "Answer the user's question using the selected message as context. Be accurate, concise, and match the user's language. Do not invent details.") {
         if (isSensitiveField()) {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
@@ -837,8 +855,17 @@ class AIKeyboardService : InputMethodService() {
                 }
             }
         }
-        attachDialogToKeyboard(dialog)
+        attachAiPromptDialogToKeyboard(dialog)
         dialog.show()
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        )
+        question.requestFocus()
+        question.post {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            imm?.showSoftInput(question, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun requestAi(
