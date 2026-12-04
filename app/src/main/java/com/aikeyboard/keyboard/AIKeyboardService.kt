@@ -931,7 +931,7 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
+            listOf("1234567890", "@#$%&*-+()", "!?/;:\"'.,")
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         }
@@ -953,7 +953,7 @@ class AIKeyboardService : InputMethodService() {
                 val numberHint = if (index == 0 && !symbols) "1234567890"[keyIndex].toString() else null
                 line.addView(keyButton(keyLabel, topHint = numberHint) { commit(typedValue) }, keyParams(1f))
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
+            if (index == 2) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(51))
@@ -1061,6 +1061,14 @@ class AIKeyboardService : InputMethodService() {
             label == "⌫"
         }
         if (label != "⌫") setOnClickListener { action() }
+        if (topHint != null) {
+            isLongClickable = true
+            setOnLongClickListener {
+                pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
+                commit(topHint)
+                true
+            }
+        }
     }
 
     private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
