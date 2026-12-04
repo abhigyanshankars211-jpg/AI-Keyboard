@@ -15,12 +15,31 @@ android {
         versionName = "0.1.0"
         val firebaseApiKey = System.getenv("FIREBASE_WEB_API_KEY") ?: ""
         val backendBaseUrl = System.getenv("BACKEND_BASE_URL") ?: "https://ai-keyboard-opal.vercel.app"
-        buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"${firebaseApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
-        buildConfigField("String", "BACKEND_BASE_URL", "\"${backendBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"\${firebaseApiKey.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"")}\"")
+        buildConfigField("String", "BACKEND_BASE_URL", "\"\${backendBaseUrl.replace("\\\\", "\\\\\\\\").replace("\"", "\\\\\"")}\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("RELEASE_STORE_FILE")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildFeatures {
         buildConfig = true
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     compileOptions {
