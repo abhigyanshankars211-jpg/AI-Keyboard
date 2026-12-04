@@ -48,6 +48,8 @@ class AIKeyboardService : InputMethodService() {
     private var suggestionRequestSequence: Int = 0
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
+    private val backspaceHandler = Handler(Looper.getMainLooper())
+    private var backspaceRepeatTask: Runnable? = null
     private var clipboardListenerRegistered = false
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
@@ -263,10 +265,17 @@ class AIKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         val word = currentWordBeforeCursor()
         if (word.isBlank()) return
+        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         connection.beginBatchEdit()
         try {
             connection.deleteSurroundingText(word.length, 0)
             connection.commitText(replacement, 1)
+            // Suggestions are complete words: add one trailing space, unless
+            // the cursor is already followed by whitespace.
+            val next = connection.getTextAfterCursor(1, 0)?.toString().orEmpty()
+            if (next.isEmpty() || !next.first().isWhitespace()) {
+                connection.commitText(" ", 1)
+            }
         } finally {
             connection.endBatchEdit()
         }
@@ -282,16 +291,41 @@ class AIKeyboardService : InputMethodService() {
             if (!selectedText.isNullOrEmpty()) {
                 connection.commitText("", 1)
             } else {
-                val deleted = connection.deleteSurroundingTextInCodePoints(1, 0)
-                if (!deleted) {
-                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL))
-                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DEL))
+                val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+                if (before.isEmpty()) return
+                // One press removes the previous word (and spaces immediately
+                // before the cursor), rather than requiring one press per character.
+                val withoutTrailingSpaces = before.trimEnd()
+                val trailingSpaces = before.length - withoutTrailingSpaces.length
+                val wordStart = withoutTrailingSpaces.indexOfLast { it.isWhitespace() } + 1
+                val deleteLength = trailingSpaces + (withoutTrailingSpaces.length - wordStart)
+                if (deleteLength > 0) {
+                    connection.deleteSurroundingText(deleteLength, 0)
+                } else {
+                    connection.deleteSurroundingTextInCodePoints(1, 0)
                 }
             }
         } finally {
             connection.endBatchEdit()
         }
         updateSuggestions()
+    }
+
+    private fun startBackspaceRepeat() {
+        backspaceRepeatTask?.let { backspaceHandler.removeCallbacks(it) }
+        val repeat = object : Runnable {
+            override fun run() {
+                deleteBackward()
+                backspaceHandler.postDelayed(this, 170L)
+            }
+        }
+        backspaceRepeatTask = repeat
+        backspaceHandler.postDelayed(repeat, 420L)
+    }
+
+    private fun stopBackspaceRepeat() {
+        backspaceRepeatTask?.let { backspaceHandler.removeCallbacks(it) }
+        backspaceRepeatTask = null
     }
 
     private data class ClipboardEntry(val text: String, val pinned: Boolean)
@@ -901,15 +935,24 @@ class AIKeyboardService : InputMethodService() {
                     view.animate().scaleX(0.94f).scaleY(0.90f).alpha(0.78f).setDuration(55).start()
                     background = roundedKey(pressedColor, 10)
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    if (label == "⌫") {
+                        deleteBackward()
+                        startBackspaceRepeat()
+                        return@setOnTouchListener true
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(90).start()
                     background = roundedKey(normalColor, 10)
+                    if (label == "⌫") {
+                        stopBackspaceRepeat()
+                        return@setOnTouchListener true
+                    }
                 }
             }
-            false
+            label == "⌫"
         }
-        setOnClickListener { action() }
+        if (label != "⌫") setOnClickListener { action() }
     }
 
     private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
