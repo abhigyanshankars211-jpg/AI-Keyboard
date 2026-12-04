@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/customer-ready-onboarding" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -26,6 +26,9 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
+        env:
+          FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+          BACKEND_BASE_URL: https://ai-keyboard-opal.vercel.app
         run: gradle assembleDebug
 
       - name: Generate debug keystore and print Firebase fingerprints

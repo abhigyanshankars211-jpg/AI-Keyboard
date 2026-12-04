@@ -29,8 +29,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             val captureType: String
 
             if (selectionEvent) {
-                // Selection events must capture ONLY the selected range.
-                if (source.isEditable) return
+                // Editable text fields are valid selection sources too. Only password
+                // fields are excluded; capture exactly the highlighted range.
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
                 if (start < 0 || end <= start || end > directText.length) return
@@ -61,13 +61,20 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
             val message = candidates
                 .map { it.replace(Regex("\\s+"), " ").trim() }
-                .filter { it.length in 2..5000 }
+                .filter { it.length in 1..5000 }
                 .distinct()
                 .maxByOrNull { it.length }
                 ?: return
 
-            getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-                .edit()
+            val prefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+            val previousType = prefs.getString("capture_type", "").orEmpty()
+            val previousAt = prefs.getLong("captured_at", 0L)
+            val previousIsFreshSelection = previousType == "selection" &&
+                System.currentTimeMillis() - previousAt in 0L..600_000L
+            // Do not let a later generic reply-preview event overwrite highlighted text.
+            if (captureType == "reply_preview" && previousIsFreshSelection) return
+
+            prefs.edit()
                 .putString("selected_message", message)
                 .putString("capture_type", captureType)
                 .putLong("captured_at", System.currentTimeMillis())
