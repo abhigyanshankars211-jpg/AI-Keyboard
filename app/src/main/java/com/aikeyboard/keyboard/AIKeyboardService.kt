@@ -487,12 +487,22 @@ class AIKeyboardService : InputMethodService() {
         }.orEmpty()
 
         if (contextText.isBlank()) {
-            showSmartReplyInputDialog()
+            Toast.makeText(
+                this,
+                "Select the message text or swipe that message to Reply first, then tap Smart Reply.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
-        // Consume the selection so an old message is never silently reused.
-        accessPrefs.edit().remove("selected_message").remove("captured_at").apply()
+        // Consume the exact user-selected/reply-preview message so it cannot
+        // be reused accidentally on the next screen or in another app.
+        accessPrefs.edit()
+            .remove("selected_message")
+            .remove("captured_at")
+            .remove("capture_type")
+            .remove("source_package")
+            .apply()
         generateSmartReplies(contextText)
     }
 
