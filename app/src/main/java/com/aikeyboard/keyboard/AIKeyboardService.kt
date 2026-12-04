@@ -752,7 +752,7 @@ class AIKeyboardService : InputMethodService() {
         dialog.setCanceledOnTouchOutside(false)
     }
 
-    private fun showAiPrompt(defaultInstruction: String = "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text.") {
+    private fun showAiPrompt(defaultInstruction: String = "Explain the selected text clearly in simple language. Define difficult words, explain the meaning and give a short example where useful.") {
         if (isSensitiveField()) { Toast.makeText(this, "AI is disabled in password fields.", Toast.LENGTH_LONG).show(); return }
         val connection = currentInputConnection
         val selected = connection?.getSelectedText(0)?.toString().orEmpty()
@@ -761,7 +761,9 @@ class AIKeyboardService : InputMethodService() {
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
-        val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim().takeIf { it.isNotBlank() && age in 0L..180_000L }
+        val captureType = accessPrefs.getString("capture_type", "").orEmpty()
+        val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+            .takeIf { it.isNotBlank() && age in 0L..600_000L && captureType in listOf("selection", "long_press", "reply_preview") }
         val contextText = capturedMessage ?: editorText
         val question = EditText(this).apply {
             aiPromptInput = this
