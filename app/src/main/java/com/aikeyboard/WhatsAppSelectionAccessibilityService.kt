@@ -22,16 +22,15 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
         val source = event.source ?: return
         try {
-            if (source.isPassword || source.isEditable) return
+            if (source.isPassword) return
 
             val directText = source.text?.toString().orEmpty()
             val candidates = mutableListOf<String>()
             val captureType: String
 
             if (selectionEvent) {
-                // Selection events must capture ONLY the selected range, never the
-                // complete TextView/message bubble. This prevents unrelated text
-                // from replacing the user's actual selection.
+                // Selection events must capture ONLY the selected range.
+                if (source.isEditable) return
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
                 if (start < 0 || end <= start || end > directText.length) return
@@ -39,17 +38,24 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 captureType = "selection"
             } else if (longPressEvent || selectedViewEvent) {
                 // Long-press/selected text is explicit user intent. Capture only
-                // the touched node, not surrounding chat or screen content.
+                // the touched non-editable message node.
+                if (source.isEditable) return
                 val touchedText = directText.ifBlank {
                     source.contentDescription?.toString().orEmpty()
                 }
                 if (touchedText.isNotBlank()) candidates.add(touchedText)
                 captureType = "long_press"
             } else {
-                // Generic cross-app swipe-to-reply support: inspect only the
-                // changed accessibility node and a small bounded subtree. Never
-                // query the window root or editable composer/draft.
-                collectNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
+                // Some apps report the composer (an editable node) as the source
+                // when a quoted-reply preview appears. In that case inspect only
+                // the immediately preceding sibling in the composer container:
+                // this is where native reply previews are commonly exposed.
+                // Never inspect the window root, later siblings, or chat history.
+                if (source.isEditable) {
+                    collectImmediateReplyPreviewSibling(source, candidates)
+                } else {
+                    collectNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
+                }
                 captureType = "reply_preview"
             }
 
@@ -74,7 +80,43 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Bounded traversal of the event's changed/selected node only; never the window root. */
+    /**
+     * When the changed node is the composer, inspect only its immediately
+     * preceding sibling (the native quoted-reply preview in common layouts).
+     */
+    private fun collectImmediateReplyPreviewSibling(
+        editableSource: AccessibilityNodeInfo,
+        output: MutableList<String>
+    ) {
+        val parent = editableSource.parent ?: return
+        try {
+            var editableIndex = -1
+            for (index in 0 until parent.childCount) {
+                val child = parent.getChild(index) ?: continue
+                try {
+                    if (child.isEditable) {
+                        editableIndex = index
+                        break
+                    }
+                } finally {
+                    child.recycle()
+                }
+            }
+            if (editableIndex <= 0) return
+            val preview = parent.getChild(editableIndex - 1) ?: return
+            try {
+                if (!preview.isEditable && !preview.isPassword) {
+                    collectNodeText(preview, output, depth = 0, visited = intArrayOf(0))
+                }
+            } finally {
+                preview.recycle()
+            }
+        } finally {
+            parent.recycle()
+        }
+    }
+
+    /** Bounded traversal of one event node or one reply-preview sibling; never the window root. */
     private fun collectNodeText(
         node: AccessibilityNodeInfo,
         output: MutableList<String>,
