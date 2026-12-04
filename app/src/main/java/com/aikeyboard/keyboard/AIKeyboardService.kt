@@ -114,44 +114,33 @@ class AIKeyboardService : InputMethodService() {
             { requestSmartReplies() },
             { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ AI", "AI Write", "Reply", "Clipboard")
+        val toolbarIcons = listOf("✦", "✎", "↩", "▤")
+        val toolbarDescriptions = listOf("AI", "AI Write", "Smart Reply", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             isClickable = false
             isFocusable = false
-            toolbarLabels.forEachIndexed { index, label ->
+            toolbarIcons.forEachIndexed { index, symbol ->
                 val actionButton = TextView(this@AIKeyboardService).apply {
-                    text = label
-                    textSize = 14f
+                    text = symbol
+                    textSize = 23f
                     gravity = Gravity.CENTER
                     includeFontPadding = false
                     setTextColor(labelColor)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    background = roundedKey(specialColor, 10)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    background = roundedKey(Color.rgb(37, 40, 55), 18)
                     isClickable = true
                     isFocusable = true
-                    isEnabled = true
-                    minHeight = dp(44)
-                    minimumHeight = dp(44)
-                    setPadding(dp(4), 0, dp(4), 0)
-                    contentDescription = when (index) {
-                        0 -> "Open AI prompt"
-                        1 -> "Open AI writing tools"
-                        2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
-                    }
-                    setOnClickListener {
-                        if (index == 2) {
-                            Toast.makeText(this@AIKeyboardService, "Reply tapped", Toast.LENGTH_SHORT).show()
-                        }
-                        toolbarActions[index].invoke()
-                    }
+                    minHeight = dp(40)
+                    minimumHeight = dp(40)
+                    contentDescription = toolbarDescriptions[index]
+                    setOnClickListener { toolbarActions[index].invoke() }
                 }
                 addView(actionButton, toolParams())
             }
         }
-        panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(43))
 
         suggestionContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -950,19 +939,24 @@ class AIKeyboardService : InputMethodService() {
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                if (index == 1 && !symbols) {
+                    setPadding(dp(9), 0, dp(9), 0)
+                }
             }
             if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
                 shifted = !shifted
                 renderKeys()
             }, keyParams(1.35f))
-            row.forEach { character ->
-                val keyLabel = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
-                line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
+            row.forEachIndexed { keyIndex, character ->
+                val typedValue = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
+                val keyLabel = if (!symbols) character.uppercaseChar().toString() else character.toString()
+                val numberHint = if (index == 0 && !symbols) "1234567890"[keyIndex].toString() else null
+                line.addView(keyButton(keyLabel, topHint = numberHint) { commit(typedValue) }, keyParams(1f))
             }
             if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
+            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(51))
         }
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -985,7 +979,7 @@ class AIKeyboardService : InputMethodService() {
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.commitText("\n", 1)
         }, keyParams(1.3f))
-        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
+        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(55))
     }
 
     private fun commit(value: String) {
@@ -1018,14 +1012,22 @@ class AIKeyboardService : InputMethodService() {
         autoSpaceHandler.postDelayed(task, 700L)
     }
 
-    private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
-        text = label
-        textSize = if (label.length == 1) 21f else 14f
+    private fun keyButton(
+        label: String,
+        special: Boolean = false,
+        topHint: String? = null,
+        action: () -> Unit
+    ): TextView = TextView(this).apply {
+        text = if (topHint == null) label else android.text.SpannableString("$label$topHint").apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.48f), label.length, length, 0)
+            setSpan(android.text.style.SuperscriptSpan(), label.length, length, 0)
+        }
+        textSize = if (label.length == 1) 22f else 14f
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        background = roundedKey(if (special) specialColor else keyColor, 10)
+        background = roundedKey(if (special) specialColor else keyColor, 8)
         setPadding(0, 0, 0, 0)
         minHeight = 0
         minimumHeight = 0
@@ -1039,7 +1041,7 @@ class AIKeyboardService : InputMethodService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.animate().scaleX(0.94f).scaleY(0.90f).alpha(0.78f).setDuration(55).start()
-                    background = roundedKey(pressedColor, 10)
+                    background = roundedKey(pressedColor, 8)
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
@@ -1049,7 +1051,7 @@ class AIKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(90).start()
-                    background = roundedKey(normalColor, 10)
+                    background = roundedKey(normalColor, 8)
                     if (label == "⌫") {
                         stopBackspaceRepeat()
                         return@setOnTouchListener true
@@ -1068,7 +1070,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         // Keep gaps small so each key gets a larger touch target.
-        setMargins(dp(1), dp(2), dp(1), dp(2))
+        setMargins(dp(2), dp(3), dp(2), dp(3))
     }
 
     private fun toolParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
