@@ -553,7 +553,7 @@ class AIKeyboardService : InputMethodService() {
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
-                    is AIResult.Success -> showSmartReplyOptions(result.text)
+                    is AIResult.Success -> showSmartReplyOptions(result.text, result.provider, result.model, result.fallbackUsed)
                     is AIResult.Failure -> showAiError(result.message)
                 }
             } catch (error: Exception) {
@@ -592,7 +592,11 @@ class AIKeyboardService : InputMethodService() {
             }
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Choose a smart reply")
+            .setTitle(buildString {
+                append("Smart Replies")
+                provider?.let { append(" · ").append(aiProviderLabel(it)) }
+                if (fallbackUsed) append(" (fallback)")
+            })
             .setAdapter(replyAdapter) { dialogInterface, which ->
                 val reply = replies[which]
                 val activeConnection = currentInputConnection
@@ -831,10 +835,21 @@ class AIKeyboardService : InputMethodService() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(buildString {
                 append("AI Result")
-                provider?.let { append(" · ").append(it.uppercase(Locale.ROOT)) }
+                provider?.let { append(" · ").append(aiProviderLabel(it)) }
                 if (fallbackUsed) append(" (fallback)")
             })
-            .setView(scroll)
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                if (!model.isNullOrBlank()) {
+                    addView(TextView(this@AIKeyboardService).apply {
+                        text = model
+                        textSize = 11f
+                        setTextColor(Color.LTGRAY)
+                        setPadding(dp(16), dp(8), dp(16), 0)
+                    })
+                }
+                addView(scroll)
+            })
             .setNegativeButton("Close", null)
             .setNeutralButton("Copy", null)
             .setPositiveButton("Insert", null)
@@ -859,6 +874,15 @@ class AIKeyboardService : InputMethodService() {
         attachDialogToKeyboard(dialog)
         dialog.show()
         applyDarkDialog(dialog)
+    }
+
+    private fun aiProviderLabel(provider: String): String = when (provider.lowercase(Locale.ROOT)) {
+        "nvidia" -> "NVIDIA Nemotron"
+        "openrouter" -> "OpenRouter"
+        "freellmapi" -> "FreeLLMAPI"
+        "gemini" -> "Gemini"
+        "openai" -> "OpenAI"
+        else -> provider
     }
 
     private fun applyDarkDialog(dialog: AlertDialog) {
