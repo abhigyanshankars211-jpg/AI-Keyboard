@@ -70,7 +70,12 @@ class OpenAIProvider(
 
             val text = json?.optString("text")?.trim().orEmpty()
             if (text.isBlank()) AIResult.Failure("The AI service returned an empty response.", true)
-            else AIResult.Success(text)
+            else AIResult.Success(
+                text = text,
+                provider = json?.optString("provider")?.takeIf { it.isNotBlank() && it != "null" },
+                model = json?.optString("model")?.takeIf { it.isNotBlank() && it != "null" },
+                fallbackUsed = json?.optBoolean("fallbackUsed", false) ?: false
+            )
         } catch (_: java.net.SocketTimeoutException) {
             AIResult.Failure("The request timed out. Please try again.", true)
         } catch (_: Exception) {
