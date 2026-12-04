@@ -33,8 +33,16 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 if (source.isEditable) return
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
-                if (start < 0 || end <= start || end > directText.length) return
-                candidates.add(directText.substring(start, end))
+                if (start >= 0 && end > start && end <= directText.length) {
+                    candidates.add(directText.substring(start, end))
+                } else {
+                    // Some apps expose the selected range in event.text while
+                    // leaving the node's selection indices unset.
+                    event.text.orEmpty()
+                        .mapNotNull { it?.toString()?.trim() }
+                        .filter { it.isNotBlank() && it.length <= directText.length }
+                        .forEach(candidates::add)
+                }
                 captureType = "selection"
             } else if (longPressEvent || selectedViewEvent) {
                 // Long-press/selected text is explicit user intent. Capture only

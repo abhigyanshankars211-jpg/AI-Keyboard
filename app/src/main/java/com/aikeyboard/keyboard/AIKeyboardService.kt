@@ -52,6 +52,7 @@ class AIKeyboardService : InputMethodService() {
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeatTask: Runnable? = null
+    private var aiPromptInput: EditText? = null
     private var clipboardListenerRegistered = false
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
@@ -114,44 +115,33 @@ class AIKeyboardService : InputMethodService() {
             { requestSmartReplies() },
             { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ AI", "AI Write", "Reply", "Clipboard")
+        val toolbarIcons = listOf("✦", "✎", "↩", "▤")
+        val toolbarDescriptions = listOf("AI", "AI Write", "Smart Reply", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             isClickable = false
             isFocusable = false
-            toolbarLabels.forEachIndexed { index, label ->
+            toolbarIcons.forEachIndexed { index, symbol ->
                 val actionButton = TextView(this@AIKeyboardService).apply {
-                    text = label
-                    textSize = 14f
+                    text = symbol
+                    textSize = 23f
                     gravity = Gravity.CENTER
                     includeFontPadding = false
                     setTextColor(labelColor)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    background = roundedKey(specialColor, 10)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    background = roundedKey(Color.rgb(37, 40, 55), 18)
                     isClickable = true
                     isFocusable = true
-                    isEnabled = true
-                    minHeight = dp(44)
-                    minimumHeight = dp(44)
-                    setPadding(dp(4), 0, dp(4), 0)
-                    contentDescription = when (index) {
-                        0 -> "Open AI prompt"
-                        1 -> "Open AI writing tools"
-                        2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
-                    }
-                    setOnClickListener {
-                        if (index == 2) {
-                            Toast.makeText(this@AIKeyboardService, "Reply tapped", Toast.LENGTH_SHORT).show()
-                        }
-                        toolbarActions[index].invoke()
-                    }
+                    minHeight = dp(40)
+                    minimumHeight = dp(40)
+                    contentDescription = toolbarDescriptions[index]
+                    setOnClickListener { toolbarActions[index].invoke() }
                 }
                 addView(actionButton, toolParams())
             }
         }
-        panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(43))
 
         suggestionContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -236,7 +226,7 @@ class AIKeyboardService : InputMethodService() {
         suggestionRequestSequence += 1
         val requestSequence = suggestionRequestSequence
 
-        if (isSensitiveField() || symbols || currentInputConnection == null) {
+        if (aiPromptInput != null || isSensitiveField() || symbols || currentInputConnection == null) {
             requestedWord = ""
             showSuggestionOptions(emptyList())
             return
@@ -309,6 +299,21 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun deleteBackward() {
+        val promptEditor = aiPromptInput
+        if (promptEditor != null) {
+            val start = promptEditor.selectionStart.coerceAtLeast(0)
+            val end = promptEditor.selectionEnd.coerceAtLeast(0)
+            val editable = promptEditor.text
+            if (start != end) {
+                editable.delete(minOf(start, end), maxOf(start, end))
+                promptEditor.setSelection(minOf(start, end))
+            } else if (start > 0) {
+                val previous = Character.offsetByCodePoints(editable, start, -1)
+                editable.delete(previous, start)
+                promptEditor.setSelection(previous)
+            }
+            return
+        }
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         val connection = currentInputConnection ?: return
         connection.beginBatchEdit()
@@ -742,7 +747,25 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showAiPrompt(defaultInstruction: String = "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text.") {
+    private fun attachAiPromptDialogToKeyboard(dialog: AlertDialog) {
+        val imeToken = window?.window?.decorView?.windowToken
+        dialog.window?.apply {
+            setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+            if (imeToken != null) {
+                attributes = attributes.apply { token = imeToken }
+            }
+            // Let taps on the visible IME keyboard reach the keyboard window
+            // instead of treating them as outside-dialog cancellation.
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            )
+        }
+        dialog.setCanceledOnTouchOutside(false)
+    }
+
+    private fun showAiPrompt(defaultInstruction: String = "Answer the user's question using the selected message as context. Be accurate, concise, and match the user's language. Do not invent details.") {
         if (isSensitiveField()) {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
             return
@@ -750,13 +773,26 @@ class AIKeyboardService : InputMethodService() {
         val connection = currentInputConnection
         val selected = connection?.getSelectedText(0)?.toString().orEmpty()
         val beforeCursor = if (selected.isBlank()) connection?.getTextBeforeCursor(1200, 0)?.toString().orEmpty() else ""
-        val sourceText = selected.ifBlank { beforeCursor }
-        val input = EditText(this).apply {
-            setText(sourceText)
-            setSelection(text.length)
-            hint = "Type a prompt, or select text in the app"
-            minLines = 3
-            maxLines = 7
+        val editorText = selected.ifBlank { beforeCursor }
+
+        // Reuse only a recent, explicitly selected message captured by the
+        // existing Accessibility workflow. Nothing is read from the clipboard.
+        val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+        val capturedAt = accessPrefs.getLong("captured_at", 0L)
+        val age = System.currentTimeMillis() - capturedAt
+        val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+            .takeIf { it.isNotBlank() && age in 0L..180_000L }
+        val contextText = capturedMessage ?: editorText
+
+        val question = EditText(this).apply {
+            aiPromptInput = this
+            hint = if (contextText.isNotBlank()) {
+                "Ask something about the selected message…"
+            } else {
+                "Type your question or prompt here…"
+            }
+            minLines = 2
+            maxLines = 5
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
@@ -764,35 +800,89 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(this@AIKeyboardService).apply {
-                text = "Only the text you submit here is sent to AI."
+                text = if (capturedMessage != null) {
+                    "Selected message is attached as context. You can ask a question below."
+                } else if (editorText.isNotBlank()) {
+                    "Selected/current editor text is available as context. You can also type a manual prompt."
+                } else {
+                    "No selected message. You can still type any question or prompt."
+                }
                 textSize = 12f
-                setTextColor(Color.DKGRAY)
+                setTextColor(Color.LTGRAY)
             })
-            addView(input)
+            if (contextText.isNotBlank()) {
+                val preview = TextView(this@AIKeyboardService).apply {
+                    text = contextText
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    maxLines = 5
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = roundedKey(Color.rgb(37, 40, 55), 10)
+                }
+                addView(preview)
+            }
+            addView(question)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Ask OpenAI")
+            .setTitle(if (capturedMessage != null) "Ask AI about selected message" else "Ask AI")
             .setView(wrapper)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Generate", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val prompt = input.text.toString().trim()
-                if (prompt.isBlank()) input.error = "Enter text first"
-                else {
+                val userQuestion = question.text.toString().trim()
+                if (userQuestion.isBlank() && (contextText.isBlank() || capturedMessage != null)) {
+                    question.error = if (capturedMessage != null) {
+                        "What would you like AI to do with this message?"
+                    } else {
+                        "Enter a question or prompt"
+                    }
+                } else {
                     dialog.dismiss()
+                    val hasCapturedContext = capturedMessage != null
+                    val prompt = when {
+                        userQuestion.isNotBlank() && contextText.isNotBlank() ->
+                            "Selected message/context:\n$contextText\n\nUser's question:\n$userQuestion"
+                        userQuestion.isNotBlank() -> userQuestion
+                        else -> contextText
+                    }
+                    val instruction = if (userQuestion.isBlank() && !hasCapturedContext) {
+                        "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text."
+                    } else {
+                        defaultInstruction
+                    }
+                    if (hasCapturedContext) {
+                        accessPrefs.edit()
+                            .remove("selected_message")
+                            .remove("captured_at")
+                            .remove("capture_type")
+                            .remove("source_package")
+                            .apply()
+                    }
                     requestAi(
                         prompt,
-                        defaultInstruction,
-                        replaceBeforeCursor = selected.isBlank() && beforeCursor.isNotBlank(),
-                        originalTextToReplace = sourceText.takeIf { it.isNotBlank() }
+                        instruction,
+                        replaceBeforeCursor = userQuestion.isBlank() && capturedMessage == null &&
+                            selected.isBlank() && beforeCursor.isNotBlank(),
+                        originalTextToReplace = if (userQuestion.isBlank() && capturedMessage == null) {
+                            editorText.takeIf { it.isNotBlank() }
+                        } else null
                     )
                 }
             }
         }
-        attachDialogToKeyboard(dialog)
+        dialog.setOnDismissListener {
+            if (aiPromptInput === question) aiPromptInput = null
+            updateSuggestions()
+        }
+        attachAiPromptDialogToKeyboard(dialog)
         dialog.show()
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        )
+        question.requestFocus()
     }
 
     private fun requestAi(
@@ -942,7 +1032,7 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
+            listOf("1234567890", "@#$%&*-+()", "!?/;:\"'.,")
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         }
@@ -950,19 +1040,24 @@ class AIKeyboardService : InputMethodService() {
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                if (index == 1 && !symbols) {
+                    setPadding(dp(9), 0, dp(9), 0)
+                }
             }
             if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
                 shifted = !shifted
                 renderKeys()
             }, keyParams(1.35f))
-            row.forEach { character ->
-                val keyLabel = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
-                line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
+            row.forEachIndexed { keyIndex, character ->
+                val typedValue = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
+                val keyLabel = if (!symbols) character.uppercaseChar().toString() else character.toString()
+                val numberHint = if (index == 0 && !symbols) "1234567890"[keyIndex].toString() else null
+                line.addView(keyButton(keyLabel, topHint = numberHint) { commit(typedValue) }, keyParams(1f))
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
+            if (index == 2) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
+            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(51))
         }
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -975,20 +1070,31 @@ class AIKeyboardService : InputMethodService() {
         }, keyParams(1.45f))
         bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
         bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
-        bottom.addView(keyButton("") {
-            currentInputConnection?.commitText(" ", 1)
-            updateSuggestions()
-        }, keyParams(4.1f))
+        bottom.addView(keyButton("") { commit(" ") }, keyParams(4.1f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
+            if (aiPromptInput != null) {
+                commit("\n")
+                return@keyButton
+            }
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.commitText("\n", 1)
         }, keyParams(1.3f))
-        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
+        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(55))
     }
 
     private fun commit(value: String) {
+        val promptEditor = aiPromptInput
+        if (promptEditor != null) {
+            val start = promptEditor.selectionStart.coerceAtLeast(0)
+            val end = promptEditor.selectionEnd.coerceAtLeast(0)
+            val editable = promptEditor.text
+            editable.replace(minOf(start, end), maxOf(start, end), value)
+            val cursor = minOf(start, end) + value.length
+            promptEditor.setSelection(cursor.coerceIn(0, editable.length))
+            return
+        }
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         currentInputConnection?.commitText(value, 1)
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
@@ -1018,14 +1124,22 @@ class AIKeyboardService : InputMethodService() {
         autoSpaceHandler.postDelayed(task, 700L)
     }
 
-    private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
-        text = label
-        textSize = if (label.length == 1) 21f else 14f
+    private fun keyButton(
+        label: String,
+        special: Boolean = false,
+        topHint: String? = null,
+        action: () -> Unit
+    ): TextView = TextView(this).apply {
+        text = if (topHint == null) label else android.text.SpannableString("$label$topHint").apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.48f), label.length, length, 0)
+            setSpan(android.text.style.SuperscriptSpan(), label.length, length, 0)
+        }
+        textSize = if (label.length == 1) 22f else 14f
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        background = roundedKey(if (special) specialColor else keyColor, 10)
+        background = roundedKey(if (special) specialColor else keyColor, 8)
         setPadding(0, 0, 0, 0)
         minHeight = 0
         minimumHeight = 0
@@ -1039,7 +1153,7 @@ class AIKeyboardService : InputMethodService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.animate().scaleX(0.94f).scaleY(0.90f).alpha(0.78f).setDuration(55).start()
-                    background = roundedKey(pressedColor, 10)
+                    background = roundedKey(pressedColor, 8)
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
@@ -1049,7 +1163,7 @@ class AIKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(90).start()
-                    background = roundedKey(normalColor, 10)
+                    background = roundedKey(normalColor, 8)
                     if (label == "⌫") {
                         stopBackspaceRepeat()
                         return@setOnTouchListener true
@@ -1059,6 +1173,14 @@ class AIKeyboardService : InputMethodService() {
             label == "⌫"
         }
         if (label != "⌫") setOnClickListener { action() }
+        if (topHint != null) {
+            isLongClickable = true
+            setOnLongClickListener {
+                pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
+                commit(topHint)
+                true
+            }
+        }
     }
 
     private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
@@ -1068,7 +1190,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         // Keep gaps small so each key gets a larger touch target.
-        setMargins(dp(1), dp(2), dp(1), dp(2))
+        setMargins(dp(2), dp(3), dp(2), dp(3))
     }
 
     private fun toolParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
