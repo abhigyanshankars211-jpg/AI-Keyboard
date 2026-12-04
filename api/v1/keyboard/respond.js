@@ -40,6 +40,7 @@ module.exports = async function handler(req, res) {
   }
 
   const firebaseApiKey = (process.env.FIREBASE_WEB_API_KEY || "").trim();
+  const nvidiaApiKey = (process.env.NVIDIA_API_KEY || "").trim();
   const geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
   const openRouterApiKey = (process.env.OPENROUTER_API_KEY || "").trim();
   const freeLlmBaseUrl = (process.env.FREELLMAPI_BASE_URL || "").trim().replace(/\/+$/, "");
@@ -52,6 +53,8 @@ module.exports = async function handler(req, res) {
 
   // Try configured providers in order. Never call a paid provider unless explicitly configured.
   const providers = [];
+  // Prefer NVIDIA Nemotron when configured; retain existing providers as automatic fallbacks.
+  if (nvidiaApiKey) providers.push("nvidia");
   if (geminiApiKey) providers.push("gemini");
   if (openRouterApiKey) providers.push("openrouter");
   if (freeLlmBaseUrl && freeLlmApiKey) providers.push("freellmapi");
@@ -109,7 +112,25 @@ module.exports = async function handler(req, res) {
         let upstream;
         let model;
 
-        if (provider === "gemini") {
+        if (provider === "nvidia") {
+          model = (process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b").trim();
+          upstream = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Authorization": "Bearer " + nvidiaApiKey,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              model,
+              messages,
+              max_tokens: 1200,
+              temperature: 0.7,
+              top_p: 0.95,
+              stream: false
+            }),
+            signal: AbortSignal.timeout(45000)
+          });
+        } else if (provider === "gemini") {
           const preferredModel = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
           const geminiModels = [...new Set([preferredModel, "gemini-3.1-flash-lite"])];
           let geminiError = "";
