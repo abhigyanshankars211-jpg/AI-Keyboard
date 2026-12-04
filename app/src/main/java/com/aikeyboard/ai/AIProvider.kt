@@ -18,6 +18,11 @@ data class AIRequest(
 )
 
 sealed class AIResult {
-    data class Success(val text: String) : AIResult()
+    data class Success(
+        val text: String,
+        val provider: String? = null,
+        val model: String? = null,
+        val fallbackUsed: Boolean = false
+    ) : AIResult()
     data class Failure(val message: String, val retryable: Boolean = false) : AIResult()
 }
