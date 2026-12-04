@@ -29,8 +29,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             val captureType: String
 
             if (selectionEvent) {
-                // Selection events must capture ONLY the selected range.
-                if (source.isEditable) return
+                // Editable text fields are valid selection sources too. Only password
+                // fields are excluded; capture exactly the highlighted range.
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
                 if (start < 0 || end <= start || end > directText.length) return
@@ -61,7 +61,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
             val message = candidates
                 .map { it.replace(Regex("\\s+"), " ").trim() }
-                .filter { it.length in 2..5000 }
+                .filter { it.length in 1..5000 }
                 .distinct()
                 .maxByOrNull { it.length }
                 ?: return
