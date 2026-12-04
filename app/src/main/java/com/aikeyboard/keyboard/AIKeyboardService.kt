@@ -310,6 +310,15 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun deleteBackward() {
+        val promptEditor = aiPromptInput
+        if (promptEditor != null) {
+            val start = promptEditor.selectionStart.coerceAtLeast(0)
+            val end = promptEditor.selectionEnd.coerceAtLeast(0)
+            val editable = promptEditor.text
+            if (start != end) { editable.delete(minOf(start, end), maxOf(start, end)); promptEditor.setSelection(minOf(start, end)) }
+            else if (start > 0) { val previous = Character.offsetByCodePoints(editable, start, -1); editable.delete(previous, start); promptEditor.setSelection(previous) }
+            return
+        }
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         val connection = currentInputConnection ?: return
         connection.beginBatchEdit()
