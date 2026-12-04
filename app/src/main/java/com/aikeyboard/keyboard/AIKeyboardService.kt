@@ -46,6 +46,8 @@ class AIKeyboardService : InputMethodService() {
     private var spellCheckerSession: SpellCheckerSession? = null
     private var requestedWord: String = ""
     private var suggestionRequestSequence: Int = 0
+    private val suggestionHandler = Handler(Looper.getMainLooper())
+    private var pendingSuggestionRequest: Runnable? = null
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -63,6 +65,8 @@ class AIKeyboardService : InputMethodService() {
     override fun onDestroy() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         clipboardListenerRegistered = false
+        pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingSuggestionRequest = null
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
@@ -225,26 +229,48 @@ class AIKeyboardService : InputMethodService() {
 
     private fun updateSuggestions() {
         if (!::suggestionContainer.isInitialized) return
+
+        // Cancel stale work so rapid typing does not queue spell-check requests.
+        pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingSuggestionRequest = null
+        suggestionRequestSequence += 1
+        val requestSequence = suggestionRequestSequence
+
         if (isSensitiveField() || symbols || currentInputConnection == null) {
             requestedWord = ""
-            suggestionRequestSequence += 1
             showSuggestionOptions(emptyList())
             return
         }
+
         val word = currentWordBeforeCursor()
         if (word.length < 2) {
             requestedWord = ""
             showSuggestionOptions(emptyList())
             return
         }
+
         requestedWord = word
-        suggestionRequestSequence += 1
-        ensureSpellCheckerSession()
-        try {
-            spellCheckerSession?.getSuggestions(TextInfo(word, 0, suggestionRequestSequence), 3)
-        } catch (_: Exception) {
-            showSuggestionOptions(emptyList())
+        val request = Runnable {
+            pendingSuggestionRequest = null
+            // Do not spend work on a word that changed while waiting.
+            if (requestSequence != suggestionRequestSequence ||
+                word != currentWordBeforeCursor() ||
+                isSensitiveField()
+            ) return@Runnable
+
+            ensureSpellCheckerSession()
+            try {
+                spellCheckerSession?.getSuggestions(
+                    TextInfo(word, 0, requestSequence),
+                    3
+                )
+            } catch (_: Exception) {
+                showSuggestionOptions(emptyList())
+            }
         }
+        pendingSuggestionRequest = request
+        // A short debounce keeps typing responsive while still updating suggestions quickly.
+        suggestionHandler.postDelayed(request, 220L)
     }
 
     private fun showSuggestionOptions(options: List<String>) {
