@@ -797,8 +797,12 @@ class AIKeyboardService : InputMethodService() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val userQuestion = question.text.toString().trim()
-                if (userQuestion.isBlank() && contextText.isBlank()) {
-                    question.error = "Enter a question or prompt"
+                if (userQuestion.isBlank() && (contextText.isBlank() || capturedMessage != null)) {
+                    question.error = if (capturedMessage != null) {
+                        "What would you like AI to do with this message?"
+                    } else {
+                        "Enter a question or prompt"
+                    }
                 } else {
                     dialog.dismiss()
                     val hasCapturedContext = capturedMessage != null
