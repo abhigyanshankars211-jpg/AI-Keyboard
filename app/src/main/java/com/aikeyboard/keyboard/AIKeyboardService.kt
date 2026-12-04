@@ -487,17 +487,49 @@ class AIKeyboardService : InputMethodService() {
         }.orEmpty()
 
         if (contextText.isBlank()) {
-            Toast.makeText(
-                this,
-                "Select or long-press the incoming message in the app, then open the message box and tap Reply. This works only in apps that expose selected text to Android.",
-                Toast.LENGTH_LONG
-            ).show()
+            showSmartReplyInputDialog()
             return
         }
 
         // Consume the selection so an old message is never silently reused.
         accessPrefs.edit().remove("selected_message").remove("captured_at").apply()
+        generateSmartReplies(contextText)
+    }
 
+    private fun showSmartReplyInputDialog() {
+        val input = EditText(this).apply {
+            hint = "Paste or type the message you want to reply to"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            textSize = 16f
+            minLines = 2
+            maxLines = 5
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Smart Reply")
+            .setMessage("Select the incoming message first, or enter it here.")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Generate replies", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val message = input.text?.toString()?.trim().orEmpty()
+                if (message.isBlank()) {
+                    input.error = "Enter a message first"
+                } else {
+                    dialog.dismiss()
+                    generateSmartReplies(message)
+                }
+            }
+        }
+        dialog.show()
+        applyDarkDialog(dialog)
+    }
+
+    private fun generateSmartReplies(contextText: String) {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
         val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
@@ -751,7 +783,14 @@ class AIKeyboardService : InputMethodService() {
                 val result = OpenAIProvider(backendUrl) { token }.generate(AIRequest(prompt = prompt, instruction = instruction))
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
-                    is AIResult.Success -> showAiResult(result.text, originalTextToReplace ?: prompt, replaceBeforeCursor)
+                    is AIResult.Success -> showAiResult(
+                        result.text,
+                        originalTextToReplace ?: prompt,
+                        replaceBeforeCursor,
+                        result.provider,
+                        result.model,
+                        result.fallbackUsed
+                    )
                     is AIResult.Failure -> showAiError(result.message)
                 }
             } catch (error: Exception) {
@@ -771,7 +810,14 @@ class AIKeyboardService : InputMethodService() {
         dialog.show()
     }
 
-    private fun showAiResult(text: String, originalPrompt: String, replaceBeforeCursor: Boolean) {
+    private fun showAiResult(
+        text: String,
+        originalPrompt: String,
+        replaceBeforeCursor: Boolean,
+        provider: String?,
+        model: String?,
+        fallbackUsed: Boolean
+    ) {
         val output = TextView(this).apply {
             this.text = text
             textSize = 16f
@@ -783,7 +829,11 @@ class AIKeyboardService : InputMethodService() {
             addView(output)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("OpenAI result")
+            .setTitle(buildString {
+                append("AI Result")
+                provider?.let { append(" · ").append(it.uppercase(Locale.ROOT)) }
+                if (fallbackUsed) append(" (fallback)")
+            })
             .setView(scroll)
             .setNegativeButton("Close", null)
             .setNeutralButton("Copy", null)
