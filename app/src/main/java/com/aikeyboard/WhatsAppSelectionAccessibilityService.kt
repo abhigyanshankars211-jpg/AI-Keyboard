@@ -66,8 +66,15 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 .maxByOrNull { it.length }
                 ?: return
 
-            getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-                .edit()
+            val prefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+            val previousType = prefs.getString("capture_type", "").orEmpty()
+            val previousAt = prefs.getLong("captured_at", 0L)
+            val previousIsFreshSelection = previousType == "selection" &&
+                System.currentTimeMillis() - previousAt in 0L..600_000L
+            // Do not let a later generic reply-preview event overwrite highlighted text.
+            if (captureType == "reply_preview" && previousIsFreshSelection) return
+
+            prefs.edit()
                 .putString("selected_message", message)
                 .putString("capture_type", captureType)
                 .putLong("captured_at", System.currentTimeMillis())
