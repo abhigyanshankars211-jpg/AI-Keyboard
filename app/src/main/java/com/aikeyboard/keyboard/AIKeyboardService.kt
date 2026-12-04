@@ -731,7 +731,7 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun showAiPrompt(defaultInstruction: String = "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text.") {
+    private fun showAiPrompt(defaultInstruction: String = "Answer the user's question using the selected message as context. Be accurate, concise, and match the user's language. Do not invent details.") {
         if (isSensitiveField()) {
             Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
             return
@@ -739,13 +739,25 @@ class AIKeyboardService : InputMethodService() {
         val connection = currentInputConnection
         val selected = connection?.getSelectedText(0)?.toString().orEmpty()
         val beforeCursor = if (selected.isBlank()) connection?.getTextBeforeCursor(1200, 0)?.toString().orEmpty() else ""
-        val sourceText = selected.ifBlank { beforeCursor }
-        val input = EditText(this).apply {
-            setText(sourceText)
-            setSelection(text.length)
-            hint = "Type a prompt, or select text in the app"
-            minLines = 3
-            maxLines = 7
+        val editorText = selected.ifBlank { beforeCursor }
+
+        // Reuse only a recent, explicitly selected message captured by the
+        // existing Accessibility workflow. Nothing is read from the clipboard.
+        val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+        val capturedAt = accessPrefs.getLong("captured_at", 0L)
+        val age = System.currentTimeMillis() - capturedAt
+        val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+            .takeIf { it.isNotBlank() && age in 0L..180_000L }
+        val contextText = capturedMessage ?: editorText
+
+        val question = EditText(this).apply {
+            hint = if (contextText.isNotBlank()) {
+                "Ask something about the selected message…"
+            } else {
+                "Type your question or prompt here…"
+            }
+            minLines = 2
+            maxLines = 5
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
@@ -753,29 +765,70 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(this@AIKeyboardService).apply {
-                text = "Only the text you submit here is sent to AI."
+                text = if (capturedMessage != null) {
+                    "Selected message is attached as context. You can ask a question below."
+                } else if (editorText.isNotBlank()) {
+                    "Selected/current editor text is available as context. You can also type a manual prompt."
+                } else {
+                    "No selected message. You can still type any question or prompt."
+                }
                 textSize = 12f
-                setTextColor(Color.DKGRAY)
+                setTextColor(Color.LTGRAY)
             })
-            addView(input)
+            if (contextText.isNotBlank()) {
+                val preview = TextView(this@AIKeyboardService).apply {
+                    text = contextText
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    maxLines = 5
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = roundedKey(Color.rgb(37, 40, 55), 10)
+                }
+                addView(preview)
+            }
+            addView(question)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Ask OpenAI")
+            .setTitle(if (capturedMessage != null) "Ask AI about selected message" else "Ask AI")
             .setView(wrapper)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Generate", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val prompt = input.text.toString().trim()
-                if (prompt.isBlank()) input.error = "Enter text first"
-                else {
+                val userQuestion = question.text.toString().trim()
+                if (userQuestion.isBlank() && contextText.isBlank()) {
+                    question.error = "Enter a question or prompt"
+                } else {
                     dialog.dismiss()
+                    val hasCapturedContext = capturedMessage != null
+                    val prompt = when {
+                        userQuestion.isNotBlank() && contextText.isNotBlank() ->
+                            "Selected message/context:\n$contextText\n\nUser's question:\n$userQuestion"
+                        userQuestion.isNotBlank() -> userQuestion
+                        else -> contextText
+                    }
+                    val instruction = if (userQuestion.isBlank() && !hasCapturedContext) {
+                        "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text."
+                    } else {
+                        defaultInstruction
+                    }
+                    if (hasCapturedContext) {
+                        accessPrefs.edit()
+                            .remove("selected_message")
+                            .remove("captured_at")
+                            .remove("capture_type")
+                            .remove("source_package")
+                            .apply()
+                    }
                     requestAi(
                         prompt,
-                        defaultInstruction,
-                        replaceBeforeCursor = selected.isBlank() && beforeCursor.isNotBlank(),
-                        originalTextToReplace = sourceText.takeIf { it.isNotBlank() }
+                        instruction,
+                        replaceBeforeCursor = userQuestion.isBlank() && capturedMessage == null &&
+                            selected.isBlank() && beforeCursor.isNotBlank(),
+                        originalTextToReplace = if (userQuestion.isBlank() && capturedMessage == null) {
+                            editorText.takeIf { it.isNotBlank() }
+                        } else null
                     )
                 }
             }
