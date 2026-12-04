@@ -289,21 +289,12 @@ class AIKeyboardService : InputMethodService() {
         try {
             val selectedText = connection.getSelectedText(0)
             if (!selectedText.isNullOrEmpty()) {
+                // If the user selected text, remove only that selection.
                 connection.commitText("", 1)
             } else {
-                val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
-                if (before.isEmpty()) return
-                // One press removes the previous word (and spaces immediately
-                // before the cursor), rather than requiring one press per character.
-                val withoutTrailingSpaces = before.trimEnd()
-                val trailingSpaces = before.length - withoutTrailingSpaces.length
-                val wordStart = withoutTrailingSpaces.indexOfLast { it.isWhitespace() } + 1
-                val deleteLength = trailingSpaces + (withoutTrailingSpaces.length - wordStart)
-                if (deleteLength > 0) {
-                    connection.deleteSurroundingText(deleteLength, 0)
-                } else {
-                    connection.deleteSurroundingTextInCodePoints(1, 0)
-                }
+                // A normal backspace press removes exactly one Unicode code point
+                // (one visible character), never the entire previous word.
+                connection.deleteSurroundingTextInCodePoints(1, 0)
             }
         } finally {
             connection.endBatchEdit()
