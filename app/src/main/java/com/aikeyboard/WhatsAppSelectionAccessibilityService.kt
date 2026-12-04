@@ -24,26 +24,33 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         try {
             if (source.isPassword || source.isEditable) return
 
+            val directText = source.text?.toString().orEmpty()
             val candidates = mutableListOf<String>()
-            val directText = source.text?.toString()?.trim().orEmpty()
-            if (directText.isNotBlank()) candidates.add(directText)
-            val description = source.contentDescription?.toString()?.trim().orEmpty()
-            if (description.isNotBlank()) candidates.add(description)
-            event.text.mapNotNull { it?.toString()?.trim() }
-                .filter { it.isNotBlank() }
-                .forEach(candidates::add)
+            val captureType: String
 
             if (selectionEvent) {
+                // Selection events must capture ONLY the selected range, never the
+                // complete TextView/message bubble. This prevents unrelated text
+                // from replacing the user's actual selection.
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
-                if (start >= 0 && end > start && end <= directText.length) {
-                    candidates.add(directText.substring(start, end).trim())
+                if (start < 0 || end <= start || end > directText.length) return
+                candidates.add(directText.substring(start, end))
+                captureType = "selection"
+            } else if (longPressEvent || selectedViewEvent) {
+                // Long-press/selected text is explicit user intent. Capture only
+                // the touched node, not surrounding chat or screen content.
+                val touchedText = directText.ifBlank {
+                    source.contentDescription?.toString().orEmpty()
                 }
+                if (touchedText.isNotBlank()) candidates.add(touchedText)
+                captureType = "long_press"
             } else {
-                // A swipe-to-reply gesture commonly inserts a quoted-message preview
-                // beside the composer. Read only this changed node's bounded subtree,
-                // skipping editable fields so the user's draft is never captured.
+                // Generic cross-app swipe-to-reply support: inspect only the
+                // changed accessibility node and a small bounded subtree. Never
+                // query the window root or editable composer/draft.
                 collectNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
+                captureType = "reply_preview"
             }
 
             val message = candidates
@@ -56,6 +63,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
                 .edit()
                 .putString("selected_message", message)
+                .putString("capture_type", captureType)
                 .putLong("captured_at", System.currentTimeMillis())
                 .putString("source_package", event.packageName?.toString().orEmpty())
                 .apply()
