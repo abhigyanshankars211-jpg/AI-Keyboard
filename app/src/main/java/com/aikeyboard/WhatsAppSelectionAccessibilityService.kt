@@ -96,6 +96,32 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Some chat apps report a non-text wrapper for TYPE_VIEW_LONG_CLICKED.
+     * Inspect only that node and at most two parent levels, never the window root.
+     */
+    private fun collectLongPressedNodeText(
+        source: AccessibilityNodeInfo,
+        output: MutableList<String>
+    ) {
+        collectNodeText(source, output, depth = 0, visited = intArrayOf(0))
+        if (output.isNotEmpty()) return
+
+        var current: AccessibilityNodeInfo? = source.parent
+        var levels = 0
+        try {
+            while (current != null && levels < 2 && output.isEmpty()) {
+                collectNodeText(current, output, depth = 0, visited = intArrayOf(0))
+                val next = if (output.isEmpty()) current.parent else null
+                current.recycle()
+                current = next
+                levels++
+            }
+        } finally {
+            current?.recycle()
+        }
+    }
+
+    /**
      * When the changed node is the composer, inspect only its immediately
      * preceding sibling (the native quoted-reply preview in common layouts).
      */
