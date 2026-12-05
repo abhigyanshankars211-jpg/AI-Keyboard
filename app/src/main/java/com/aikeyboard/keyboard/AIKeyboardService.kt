@@ -787,12 +787,52 @@ class AIKeyboardService : InputMethodService() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         val wrapper = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(this@AIKeyboardService).apply {
-                text = if (contextText.isNotBlank()) "Selected text loaded. Edit it or add your instruction, then tap Generate." else "Type your question or prompt below."
-                textSize = 12f; setTextColor(Color.LTGRAY)
+                text = if (contextText.isNotBlank()) {
+                    "Text loaded. Edit it or add your instruction, then tap Generate."
+                } else {
+                    "No text detected automatically. Use Paste to insert copied text."
+                }
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
             })
             addView(question)
+            addView(LinearLayout(this@AIKeyboardService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                val pasteButton = TextView(this@AIKeyboardService).apply {
+                    text = "Paste"
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(20), dp(10), dp(20), dp(10))
+                    background = roundedKey(specialColor, 10)
+                    isClickable = true
+                    setOnClickListener {
+                        try {
+                            val clip = clipboardManager.primaryClip
+                            val pasted = if (clip != null && clip.itemCount > 0) {
+                                clip.getItemAt(0).coerceToText(this@AIKeyboardService)?.toString().orEmpty()
+                            } else ""
+                            if (pasted.isBlank()) {
+                                Toast.makeText(this@AIKeyboardService, "Clipboard is empty. Copy text first.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val start = question.selectionStart.coerceAtLeast(0)
+                                val end = question.selectionEnd.coerceAtLeast(0)
+                                val editable = question.text
+                                editable.replace(minOf(start, end), maxOf(start, end), pasted)
+                                question.setSelection((minOf(start, end) + pasted.length).coerceIn(0, editable.length))
+                                question.requestFocus()
+                            }
+                        } catch (_: Exception) {
+                            Toast.makeText(this@AIKeyboardService, "Could not read clipboard.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                addView(pasteButton, LinearLayout.LayoutParams(dp(104), dp(42)))
+            })
         }
         val dialog = AlertDialog.Builder(this).setTitle("Ask AI").setView(wrapper)
             .setNegativeButton("Cancel", null).setPositiveButton("Generate", null).create()
