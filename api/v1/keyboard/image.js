@@ -70,9 +70,21 @@ module.exports = async function handler(req, res) {
 
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      const detail = data?.detail || data?.error?.message || data?.error || "NVIDIA image generation failed.";
-      const message = typeof detail === "string" ? detail : "NVIDIA image provider returned an error.";
-      return send(res, upstream.status >= 500 ? 502 : upstream.status, { error: message.slice(0, 300) });
+      // Preserve NVIDIA validation/auth/rate-limit details so the app can show
+      // the real cause instead of a generic provider error.
+      const detail = data?.detail;
+      let message = data?.error?.message || data?.error || data?.message || "";
+      if (!message && typeof detail === "string") message = detail;
+      if (!message && Array.isArray(detail)) {
+        message = detail.map((item) => {
+          const loc = Array.isArray(item?.loc) ? item.loc.join(".") : "";
+          const msg = typeof item?.msg === "string" ? item.msg : "";
+          return [loc, msg].filter(Boolean).join(": ");
+        }).filter(Boolean).join("; ");
+      }
+      if (!message) message = "NVIDIA image generation failed (HTTP " + upstream.status + ").";
+      if (typeof message !== "string") message = JSON.stringify(message);
+      return send(res, upstream.status >= 500 ? 502 : upstream.status, { error: message.slice(0, 500) });
     }
 
     // NVIDIA NIM returns image bytes as base64 in artifacts[0].base64.
