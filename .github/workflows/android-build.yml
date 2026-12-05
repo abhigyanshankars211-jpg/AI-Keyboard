@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture" ]
+    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
