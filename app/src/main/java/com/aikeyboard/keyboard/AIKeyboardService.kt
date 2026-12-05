@@ -52,6 +52,7 @@ class AIKeyboardService : InputMethodService() {
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeatTask: Runnable? = null
+    private var aiPromptInput: EditText? = null
     private var clipboardListenerRegistered = false
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
@@ -236,7 +237,7 @@ class AIKeyboardService : InputMethodService() {
         suggestionRequestSequence += 1
         val requestSequence = suggestionRequestSequence
 
-        if (isSensitiveField() || symbols || currentInputConnection == null) {
+        if (aiPromptInput != null || isSensitiveField() || symbols || currentInputConnection == null) {
             requestedWord = ""
             showSuggestionOptions(emptyList())
             return
@@ -309,6 +310,15 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun deleteBackward() {
+        val promptEditor = aiPromptInput
+        if (promptEditor != null) {
+            val start = promptEditor.selectionStart.coerceAtLeast(0)
+            val end = promptEditor.selectionEnd.coerceAtLeast(0)
+            val editable = promptEditor.text
+            if (start != end) { editable.delete(minOf(start, end), maxOf(start, end)); promptEditor.setSelection(minOf(start, end)) }
+            else if (start > 0) { val previous = Character.offsetByCodePoints(editable, start, -1); editable.delete(previous, start); promptEditor.setSelection(previous) }
+            return
+        }
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         val connection = currentInputConnection ?: return
         connection.beginBatchEdit()
@@ -575,7 +585,7 @@ class AIKeyboardService : InputMethodService() {
             try {
                 val request = AIRequest(
                     prompt = contextText,
-                    instruction = "Write exactly three distinct, short, natural replies to this incoming message. Match its language and style, including Hinglish. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
+                    instruction = "Write exactly three distinct, short, natural replies to this incoming message. First identify the language actually used in the incoming message and reply in that same language and writing style. If the incoming message is English, write all three replies in natural English only; do not use Hindi or Hinglish. If the incoming message is Hinglish (Hindi expressed in Roman script, mixed naturally with English), write all three replies in natural Hinglish using Roman script. If it is Hindi in Devanagari, reply in Hindi using Devanagari. Do not translate or switch languages. Keep the replies consistent with the incoming message language even if the app or keyboard language is different. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
                 )
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
@@ -736,27 +746,46 @@ class AIKeyboardService : InputMethodService() {
         val imeToken = window?.window?.decorView?.windowToken
         dialog.window?.apply {
             setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
-            if (imeToken != null) {
-                attributes = attributes.apply { token = imeToken }
-            }
+            if (imeToken != null) attributes = attributes.apply { token = imeToken }
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         }
+        dialog.setCanceledOnTouchOutside(false)
     }
 
-    private fun showAiPrompt(defaultInstruction: String = "Improve the selected text. Preserve its meaning, make it clear, natural and friendly. Return only the improved text.") {
-        if (isSensitiveField()) {
-            Toast.makeText(this, "AI is disabled in password fields for your privacy.", Toast.LENGTH_LONG).show()
-            return
-        }
+    private fun showAiPrompt(defaultInstruction: String = "Explain the selected text clearly in simple language. Define difficult words, explain the meaning and give a short example where useful.") {
+        if (isSensitiveField()) { Toast.makeText(this, "AI is disabled in password fields.", Toast.LENGTH_LONG).show(); return }
         val connection = currentInputConnection
         val selected = connection?.getSelectedText(0)?.toString().orEmpty()
-        val beforeCursor = if (selected.isBlank()) connection?.getTextBeforeCursor(1200, 0)?.toString().orEmpty() else ""
-        val sourceText = selected.ifBlank { beforeCursor }
-        val input = EditText(this).apply {
-            setText(sourceText)
+        val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+        val capturedAt = accessPrefs.getLong("captured_at", 0L)
+        val age = System.currentTimeMillis() - capturedAt
+        val captureType = accessPrefs.getString("capture_type", "").orEmpty()
+        // Use exactly the same shared capture source and freshness window as Smart Reply.
+        val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+            .takeIf {
+                it.isNotBlank() &&
+                    age in 0L..180_000L &&
+                    captureType in listOf("selection", "long_press")
+            }
+        // Never prefill from the chat composer: it may contain an old pasted message.
+        // Ask AI starts blank unless the host exposes a live selection or a fresh capture.
+        val contextText = selected.ifBlank { capturedMessage.orEmpty() }
+        val editorText = selected
+        // Consume the capture on opening so it cannot be reused by the next Ask AI session.
+        if (capturedMessage != null) {
+            accessPrefs.edit()
+                .remove("selected_message")
+                .remove("captured_at")
+                .remove("capture_type")
+                .remove("source_package")
+                .apply()
+        }
+        val question = EditText(this).apply {
+            aiPromptInput = this
+            setText(contextText)
             setSelection(text.length)
-            hint = "Type a prompt, or select text in the app"
-            minLines = 3
-            maxLines = 7
+            hint = "Type your prompt here…"
+            minLines = 3; maxLines = 6
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
@@ -764,37 +793,72 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(this@AIKeyboardService).apply {
-                text = "Only the text you submit here is sent to AI."
+                text = if (contextText.isNotBlank()) {
+                    "Text loaded. Edit it or add your instruction, then tap Generate."
+                } else {
+                    "No text detected automatically. Use Paste to insert copied text."
+                }
                 textSize = 12f
-                setTextColor(Color.DKGRAY)
+                setTextColor(Color.LTGRAY)
             })
-            addView(input)
+            addView(question)
+            addView(LinearLayout(this@AIKeyboardService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                val pasteButton = TextView(this@AIKeyboardService).apply {
+                    text = "Paste"
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(20), dp(10), dp(20), dp(10))
+                    background = roundedKey(specialColor, 10)
+                    isClickable = true
+                    setOnClickListener {
+                        try {
+                            val clip = clipboardManager.primaryClip
+                            val pasted = if (clip != null && clip.itemCount > 0) {
+                                clip.getItemAt(0).coerceToText(this@AIKeyboardService)?.toString().orEmpty()
+                            } else ""
+                            if (pasted.isBlank()) {
+                                Toast.makeText(this@AIKeyboardService, "Clipboard is empty. Copy text first.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val start = question.selectionStart.coerceAtLeast(0)
+                                val end = question.selectionEnd.coerceAtLeast(0)
+                                val editable = question.text
+                                editable.replace(minOf(start, end), maxOf(start, end), pasted)
+                                question.setSelection((minOf(start, end) + pasted.length).coerceIn(0, editable.length))
+                                question.requestFocus()
+                            }
+                        } catch (_: Exception) {
+                            Toast.makeText(this@AIKeyboardService, "Could not read clipboard.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                addView(pasteButton, LinearLayout.LayoutParams(dp(104), dp(42)))
+            })
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Ask OpenAI")
-            .setView(wrapper)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Generate", null)
-            .create()
+        val dialog = AlertDialog.Builder(this).setTitle("Ask AI").setView(wrapper)
+            .setNegativeButton("Cancel", null).setPositiveButton("Generate", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val prompt = input.text.toString().trim()
-                if (prompt.isBlank()) input.error = "Enter text first"
-                else {
+                val prompt = question.text.toString().trim()
+                if (prompt.isBlank()) question.error = "Enter text first" else {
                     dialog.dismiss()
                     requestAi(
                         prompt,
                         defaultInstruction,
-                        replaceBeforeCursor = selected.isBlank() && beforeCursor.isNotBlank(),
-                        originalTextToReplace = sourceText.takeIf { it.isNotBlank() }
+                        replaceBeforeCursor = false,
+                        originalTextToReplace = editorText.takeIf { it.isNotBlank() }
                     )
                 }
             }
         }
+        dialog.setOnDismissListener { if (aiPromptInput === question) aiPromptInput = null; updateSuggestions() }
         attachDialogToKeyboard(dialog)
         dialog.show()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        question.requestFocus()
     }
-
     private fun requestAi(
         prompt: String,
         instruction: String,
@@ -976,11 +1040,12 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
         bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
         bottom.addView(keyButton("") {
-            currentInputConnection?.commitText(" ", 1)
-            updateSuggestions()
+            // Route space to the prompt editor while Ask AI is open.
+            commit(" ")
         }, keyParams(4.1f))
         bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
+            if (aiPromptInput != null) { commit("\n"); return@keyButton }
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.commitText("\n", 1)
@@ -989,6 +1054,15 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun commit(value: String) {
+        val promptEditor = aiPromptInput
+        if (promptEditor != null) {
+            val start = promptEditor.selectionStart.coerceAtLeast(0)
+            val end = promptEditor.selectionEnd.coerceAtLeast(0)
+            val editable = promptEditor.text
+            editable.replace(minOf(start, end), maxOf(start, end), value)
+            promptEditor.setSelection((minOf(start, end) + value.length).coerceIn(0, editable.length))
+            return
+        }
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         currentInputConnection?.commitText(value, 1)
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()

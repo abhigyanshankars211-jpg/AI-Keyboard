@@ -15,35 +15,43 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
-        val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
+        val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        if (!selectionEvent && !longPressEvent && !selectedViewEvent && !quotedReplyChange) return
+        if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) return
 
-        val source = event.source ?: return
+        val source = event.source
+        val eventText = event.text.joinToString(" ").trim()
         try {
-            if (source.isPassword) return
+            if (event.isPassword || source?.isPassword == true) return
 
-            val directText = source.text?.toString().orEmpty()
+            val directText = source?.text?.toString().orEmpty()
+            val nodeText = directText.ifBlank { eventText }
             val candidates = mutableListOf<String>()
             val captureType: String
 
-            if (selectionEvent) {
-                // Selection events must capture ONLY the selected range.
-                if (source.isEditable) return
-                val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
-                val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
-                if (start < 0 || end <= start || end > directText.length) return
-                candidates.add(directText.substring(start, end))
+            if (selectionEvent || selectedViewEvent) {
+                // Use the exact highlighted range. Some apps provide useful
+                // event text but no AccessibilityNodeInfo source.
+                val start = event.fromIndex.takeIf { it >= 0 }
+                    ?: source?.textSelectionStart ?: -1
+                val end = event.toIndex.takeIf { it >= 0 }
+                    ?: source?.textSelectionEnd ?: -1
+                if (start < 0 || end <= start || end > nodeText.length) return
+                candidates.add(nodeText.substring(start, end))
                 captureType = "selection"
-            } else if (longPressEvent || selectedViewEvent) {
-                // Long-press/selected text is explicit user intent. Capture only
-                // the touched non-editable message node.
-                if (source.isEditable) return
-                val touchedText = directText.ifBlank {
-                    source.contentDescription?.toString().orEmpty()
+            } else if (longPressEvent) {
+                // A long-click event is itself explicit user intent. If Android
+                // omits its source node, use only text attached to that event.
+                if (source?.isEditable == true) return
+                val direct = nodeText.ifBlank {
+                    source?.contentDescription?.toString().orEmpty()
+                }.trim()
+                if (direct.isNotBlank()) {
+                    candidates.add(direct)
+                } else if (source != null) {
+                    collectLongPressedNodeText(source, candidates)
                 }
-                if (touchedText.isNotBlank()) candidates.add(touchedText)
                 captureType = "long_press"
             } else {
                 // Some apps report the composer (an editable node) as the source
@@ -51,6 +59,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 // the immediately preceding sibling in the composer container:
                 // this is where native reply previews are commonly exposed.
                 // Never inspect the window root, later siblings, or chat history.
+                if (source == null) return
                 if (source.isEditable) {
                     collectImmediateReplyPreviewSibling(source, candidates)
                 } else {
@@ -61,13 +70,22 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
             val message = candidates
                 .map { it.replace(Regex("\\s+"), " ").trim() }
-                .filter { it.length in 2..5000 }
+                .filter { it.length in 1..5000 }
                 .distinct()
                 .maxByOrNull { it.length }
                 ?: return
 
-            getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-                .edit()
+            val prefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+            val previousType = prefs.getString("capture_type", "").orEmpty()
+            val previousAt = prefs.getLong("captured_at", 0L)
+            val previousIsFreshSelection = previousType == "selection" &&
+                System.currentTimeMillis() - previousAt in 0L..120_000L
+            // Once exact highlighted text is captured, ignore subsequent generic
+            // long-press/reply-preview events. They often expose a neighbouring
+            // message or the composer rather than the highlighted substring.
+            if (previousIsFreshSelection && captureType != "selection") return
+
+            prefs.edit()
                 .putString("selected_message", message)
                 .putString("capture_type", captureType)
                 .putLong("captured_at", System.currentTimeMillis())
@@ -76,8 +94,20 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
             // Apps may intentionally expose no selected/quoted text to accessibility.
         } finally {
-            source.recycle()
+            source?.recycle()
         }
+    }
+
+    /**
+     * Some chat apps report a non-text wrapper for TYPE_VIEW_LONG_CLICKED.
+     * Inspect only the pressed node's own bounded subtree. Do not walk to
+     * parents, where unrelated conversation messages could be exposed.
+     */
+    private fun collectLongPressedNodeText(
+        source: AccessibilityNodeInfo,
+        output: MutableList<String>
+    ) {
+        collectNodeText(source, output, depth = 0, visited = intArrayOf(0))
     }
 
     /**
