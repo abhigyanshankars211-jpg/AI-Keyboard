@@ -86,7 +86,7 @@ class MainActivity : Activity() {
 
         backendInput = field("Backend URL  •  https://ai-keyboard-opal.vercel.app", InputType.TYPE_TEXT_VARIATION_URI)
         val savedBackendUrl = prefs.getString("backend_url", null)
-        val productionBackendUrl = "https://ai-keyboard-opal.vercel.app"
+        val productionBackendUrl = BuildConfig.BACKEND_BASE_URL.ifBlank { "https://ai-keyboard-opal.vercel.app" }
         val effectiveBackendUrl = if (savedBackendUrl.isNullOrBlank() ||
             (savedBackendUrl.contains("ai-keyboard-opal.vercel.app") || savedBackendUrl.contains("ai-keyboard-abhigyanshankars211-jpg.vercel.app"))) {
             productionBackendUrl
@@ -96,7 +96,9 @@ class MainActivity : Activity() {
             prefs.edit().putString("backend_url", effectiveBackendUrl).apply()
         }
         firebaseApiKeyInput = field("Firebase Web API key", InputType.TYPE_CLASS_TEXT)
-        firebaseApiKeyInput.setText(prefs.getString("firebase_web_api_key", ""))
+        firebaseApiKeyInput.setText(BuildConfig.FIREBASE_WEB_API_KEY)
+        prefs.edit().putString("firebase_web_api_key", BuildConfig.FIREBASE_WEB_API_KEY)
+            .putString("backend_url", productionBackendUrl).apply()
 
         setupCard.addView(backendInput, marginParams(bottom = 10))
         setupCard.addView(firebaseApiKeyInput, marginParams(bottom = 14))
@@ -124,6 +126,8 @@ class MainActivity : Activity() {
             }
         }
         setupCard.addView(saveConfig)
+        // Customer build: connection details are preconfigured and never shown to users.
+        setupCard.visibility = android.view.View.GONE
         content.addView(setupCard, marginParams(bottom = 16))
 
         val accountCard = card()
@@ -237,12 +241,12 @@ class MainActivity : Activity() {
     }
 
     private fun authenticate(createAccount: Boolean) {
-        val firebaseApiKey = firebaseApiKeyInput.text.toString().trim()
+        val firebaseApiKey = BuildConfig.FIREBASE_WEB_API_KEY.trim()
         val email = emailInput.text.toString().trim()
         val password = passwordInput.text.toString()
         if (firebaseApiKey.isBlank()) {
-            setStatus("Save your Firebase Web API key first.", false)
-            firebaseApiKeyInput.error = "Firebase API key required"
+            setStatus("App configuration is incomplete. Please install the latest official build.", false)
+            return
             return
         }
         if (email.isBlank() || !email.contains("@")) {
