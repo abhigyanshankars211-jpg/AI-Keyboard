@@ -279,7 +279,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             buddyWindowManager.addView(view, params)
             fallingWordAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 620L
-                interpolator = android.view.animation.DecelerateInterpolator()
+                interpolator = android.view.animation.OvershootInterpolator(1.15f)
                 addUpdateListener {
                     view.progress = it.animatedValue as Float
                     view.invalidate()
@@ -312,21 +312,51 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         private val targetY: Float
     ) : View(this@WhatsAppSelectionAccessibilityService) {
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.RED
-            textSize = dp(16).toFloat()
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+            color = Color.rgb(255, 45, 75)
+            textSize = dp(17).toFloat()
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            setShadowLayer(dp(7).toFloat(), 0f, 0f, Color.rgb(255, 35, 65))
+        }
+        private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(55, 12, 20)
+            textSize = dp(17).toFloat()
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.5f).toFloat()
+        }
+        private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 190, 70)
+            style = Paint.Style.FILL
         }
         var progress = 0f
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val startY = -dp(20).toFloat()
+            val startY = -dp(22).toFloat()
             val baseline = startY + (targetY - startY) * progress
             val width = textPaint.measureText(word)
             val x = (targetX - width).coerceAtLeast(dp(8).toFloat())
-            textPaint.alpha = (220 * (1f - (progress * 0.12f))).toInt().coerceIn(0, 255)
+            val centerX = x + width / 2f
+            val scale = 0.82f + 0.18f * progress.coerceIn(0f, 1f)
+            val rotation = -9f * (1f - progress.coerceIn(0f, 1f))
+            val alpha = (245 * (1f - progress.coerceIn(0f, 1f) * 0.08f)).toInt()
+
+            canvas.save()
+            canvas.rotate(rotation, centerX, baseline)
+            canvas.scale(scale, scale, centerX, baseline)
+            textPaint.alpha = alpha
+            outlinePaint.alpha = alpha
+            canvas.drawText(word, x, baseline, outlinePaint)
             canvas.drawText(word, x, baseline, textPaint)
+
+            // Tiny golden sparkles trail the word as it drops into the field.
+            val sparkleAlpha = (210 * (1f - progress.coerceIn(0f, 1f))).toInt()
+            sparklePaint.alpha = sparkleAlpha
+            val sparkleY = baseline - dp(12).toFloat()
+            val drift = dp(10).toFloat() * (1f - progress.coerceIn(0f, 1f))
+            canvas.drawCircle(centerX - dp(15) - drift, sparkleY, dp(2).toFloat(), sparklePaint)
+            canvas.drawCircle(centerX + dp(13) + drift, sparkleY - dp(5), dp(1.5f).toFloat(), sparklePaint)
+            canvas.restore()
         }
     }
 
