@@ -215,6 +215,41 @@ class MainActivity : Activity() {
         fallingWordsCard.addView(fallingWordsSwitch)
         content.addView(fallingWordsCard, marginParams(bottom = 16))
 
+
+        val animationCard = card()
+        animationCard.addView(sectionTitle("NEW ANIMATIONS"))
+        animationCard.addView(label(
+            "Show completed words popping upward above the message box. Independent of the existing Falling Words setting.",
+            13f, textMuted, false
+        ), marginParams(top = 6, bottom = 10))
+        val popUpSwitch = Switch(this).apply {
+            text = "Word Pop-up"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("word_popup_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("word_popup_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Word Pop-up ON" else "Word Pop-up OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        animationCard.addView(popUpSwitch)
+        animationCard.addView(label(
+            "Make the cat jump and burst into golden sparkles when a supported app exposes its Send button click event.",
+            13f, textMuted, false
+        ), marginParams(top = 12, bottom = 10))
+        val catBurstSwitch = Switch(this).apply {
+            text = "Cat Send Celebration"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("cat_send_burst_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("cat_send_burst_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Cat Send Celebration ON" else "Cat Send Celebration OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        animationCard.addView(catBurstSwitch)
+        content.addView(animationCard, marginParams(bottom = 16))
+
         val keyboardCard = card()
         keyboardCard.addView(sectionTitle("ENABLE YOUR KEYBOARD"))
         keyboardCard.addView(label("Activate AI Keyboard in Android settings, then select it as your current keyboard.", 13f, textMuted, false),
