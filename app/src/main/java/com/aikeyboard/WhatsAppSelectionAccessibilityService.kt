@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -243,19 +242,12 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val bounds = Rect()
         source.getBoundsInScreen(bounds)
         if (bounds.width() < dp(100) || bounds.height() < dp(24)) return
-        val characterBounds = RectF()
-        val hasCaretBounds = android.os.Build.VERSION.SDK_INT >= 26 &&
-            try { source.getTextCharacterLocation(cursor - 1, characterBounds) } catch (_: Exception) { false }
-        val targetX = if (hasCaretBounds) {
-            (characterBounds.right - bounds.left).coerceIn(dp(24).toFloat(), bounds.width() - dp(8).toFloat())
-        } else {
-            (bounds.width() * 0.78f).coerceIn(dp(24).toFloat(), bounds.width() - dp(8).toFloat())
-        }
-        val targetY = if (hasCaretBounds) {
-            (characterBounds.bottom - bounds.top).coerceIn(dp(20).toFloat(), bounds.height() - dp(4).toFloat())
-        } else {
-            bounds.height() * 0.62f
-        }
+        // AccessibilityNodeInfo does not expose portable caret geometry across
+        // supported Android SDKs. Use a stable in-field landing point instead.
+        val targetX = (bounds.width() * 0.78f)
+            .coerceIn(dp(24).toFloat(), bounds.width() - dp(8).toFloat())
+        val targetY = (bounds.height() * 0.62f)
+            .coerceIn(dp(20).toFloat(), bounds.height() - dp(4).toFloat())
 
         hideFallingWord()
         val view = FallingWordView(word, targetX, targetY).also { fallingWordView = it }
