@@ -957,6 +957,7 @@ class AIKeyboardService : InputMethodService() {
             minimumHeight = dp(220)
             setBackgroundColor(Color.rgb(24, 24, 24))
         }
+        var readyBitmap: android.graphics.Bitmap? = null
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(4))
@@ -976,8 +977,20 @@ class AIKeyboardService : InputMethodService() {
             .setView(wrapper)
             .setNegativeButton("Close", null)
             .setNeutralButton("Copy link", null)
+            .setPositiveButton("Send to chat", null)
             .create()
         dialog.setOnShowListener {
+            val sendButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            sendButton.isEnabled = false
+            sendButton.setOnClickListener {
+                val bitmap = readyBitmap
+                if (bitmap == null) {
+                    Toast.makeText(this, "Image is still loading. Please wait.", Toast.LENGTH_SHORT).show()
+                } else {
+                    shareGeneratedImage(bitmap)
+                    dialog.dismiss()
+                }
+            }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 generated.url?.let { url ->
                     val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
@@ -1000,12 +1013,50 @@ class AIKeyboardService : InputMethodService() {
                     connection.readTimeout = 30000
                     connection.getInputStream().use { BitmapFactory.decodeStream(it) }
                 }
-                Handler(Looper.getMainLooper()).post { if (bitmap != null) preview.setImageBitmap(bitmap) }
+                Handler(Looper.getMainLooper()).post {
+                    if (bitmap != null) {
+                        readyBitmap = bitmap
+                        preview.setImageBitmap(bitmap)
+                        if (dialog.isShowing) dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                    } else {
+                        preview.setImageDrawable(roundedKey(Color.rgb(45, 45, 55), 12))
+                    }
+                }
             } catch (_: Exception) {
                 Handler(Looper.getMainLooper()).post {
                     preview.setImageDrawable(roundedKey(Color.rgb(45, 45, 55), 12))
+                    Toast.makeText(this@AIKeyboardService, "Could not load image for sharing.", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    private fun shareGeneratedImage(bitmap: android.graphics.Bitmap) {
+        try {
+            val imageDir = java.io.File(cacheDir, "images").apply { mkdirs() }
+            val imageFile = java.io.File(imageDir, "gyan_image_${System.currentTimeMillis()}.png")
+            java.io.FileOutputStream(imageFile).use { output ->
+                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)) {
+                    throw IllegalStateException("Could not prepare image for sharing.")
+                }
+            }
+            val imageUri = androidx.core.content.FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                imageFile
+            )
+            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(android.content.Intent.EXTRA_STREAM, imageUri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Generated image", imageUri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = android.content.Intent.createChooser(sendIntent, "Send generated image").apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+        } catch (error: Exception) {
+            Toast.makeText(this, error.message ?: "Could not share image.", Toast.LENGTH_LONG).show()
         }
     }
 
