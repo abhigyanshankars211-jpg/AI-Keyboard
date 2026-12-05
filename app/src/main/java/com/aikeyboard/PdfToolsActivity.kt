@@ -58,6 +58,9 @@ class PdfToolsActivity : Activity() {
         root.addView(toolButton("PDF to Images", "Convert each PDF page into a PNG image.") {
             if (!busy) pickPdf()
         })
+        root.addView(toolButton("Compress PDF", "Reduce PDF size by optimizing page images. Best for scanned/image-heavy PDFs.") {
+            if (!busy) pickPdfForCompression()
+        })
 
         progress = ProgressBar(this).apply { visibility = View.GONE }
         root.addView(progress)
@@ -115,6 +118,14 @@ class PdfToolsActivity : Activity() {
         startActivityForResult(intent, REQUEST_IMAGES)
     }
 
+    private fun pickPdfForCompression() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+        }
+        startActivityForResult(intent, REQUEST_COMPRESS)
+    }
+
     private fun pickPdf() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -138,6 +149,7 @@ class PdfToolsActivity : Activity() {
                 convertImagesToPdf(uris)
             }
             REQUEST_PDF -> data.data?.let { convertPdfToImages(it) }
+            REQUEST_COMPRESS -> data.data?.let { compressPdf(it) }
         }
     }
 
@@ -183,6 +195,99 @@ class PdfToolsActivity : Activity() {
             runOnUiThread {
                 setBusy(false, error ?: "PDF created successfully.")
                 if (error == null && result != null) shareFile(result, "application/pdf")
+            }
+        }
+    }
+
+    private fun compressPdf(uri: Uri) {
+        setBusy(true, "Optimizing PDF pages on this device…")
+        thread {
+            var output: File? = null
+            var error: String? = null
+            var pageCount = 0
+            var originalBytes = 0L
+            var descriptor: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val column = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                        if (column >= 0 && !cursor.isNull(column)) originalBytes = cursor.getLong(column)
+                    }
+                }
+                descriptor = contentResolver.openFileDescriptor(uri, "r")
+                    ?: throw IllegalStateException("Could not open this PDF.")
+                renderer = PdfRenderer(descriptor)
+                if (renderer.pageCount > MAX_PDF_PAGES) {
+                    throw IllegalStateException("This first version supports up to $MAX_PDF_PAGES pages at a time.")
+                }
+                pageCount = renderer.pageCount
+                val folder = File(cacheDir, "pdf").apply { mkdirs() }
+                val outputFile = File(folder, "GyanAI_Compressed_${System.currentTimeMillis()}.pdf")
+                val document = PdfDocument()
+                try {
+                    for (index in 0 until renderer.pageCount) {
+                        val page = renderer.openPage(index)
+                        try {
+                            val renderWidth = 1100
+                            val renderHeight = (renderWidth.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                            val bitmap = Bitmap.createBitmap(renderWidth, renderHeight, Bitmap.Config.RGB_565)
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val imageBytes = java.io.ByteArrayOutputStream().use { stream ->
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 62, stream)
+                                stream.toByteArray()
+                            }
+                            bitmap.recycle()
+                            val compressedBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                                ?: throw IllegalStateException("Could not optimize PDF page ${index + 1}.")
+                            try {
+                                val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, index + 1).create()
+                                val pdfPage = document.startPage(pageInfo)
+                                val margin = 12f
+                                val scale = minOf((PAGE_WIDTH - margin * 2) / compressedBitmap.width, (PAGE_HEIGHT - margin * 2) / compressedBitmap.height)
+                                val width = compressedBitmap.width * scale
+                                val height = compressedBitmap.height * scale
+                                val left = (PAGE_WIDTH - width) / 2f
+                                val top = (PAGE_HEIGHT - height) / 2f
+                                val destination = Rect(left.toInt(), top.toInt(), (left + width).toInt(), (top + height).toInt())
+                                pdfPage.canvas.drawBitmap(compressedBitmap, null, destination, null)
+                                document.finishPage(pdfPage)
+                            } finally {
+                                compressedBitmap.recycle()
+                            }
+                        } finally {
+                            page.close()
+                        }
+                    }
+                    FileOutputStream(outputFile).use { document.writeTo(it) }
+                } finally {
+                    document.close()
+                }
+                output = outputFile
+            } catch (e: Exception) {
+                error = e.message ?: "Could not compress this PDF."
+            } finally {
+                renderer?.close()
+                descriptor?.close()
+            }
+            val result = output
+            runOnUiThread {
+                if (error != null) {
+                    setBusy(false, error!!)
+                } else if (result != null) {
+                    val original = if (originalBytes > 0L) originalBytes else -1L
+                    val compressed = result.length()
+                    val message = if (original > 0L) {
+                        val saved = (100.0 * (original - compressed) / original).toInt()
+                        if (saved > 0) "Compressed $pageCount page(s). File size reduced by $saved%."
+                        else "Optimized $pageCount page(s). This PDF did not get smaller; scanned/image-heavy files compress best."
+                    } else "Optimized $pageCount page(s)."
+                    setBusy(false, message)
+                    shareFile(result, "application/pdf")
+                } else {
+                    setBusy(false, "Could not create compressed PDF.")
+                }
             }
         }
     }
@@ -273,6 +378,7 @@ class PdfToolsActivity : Activity() {
     companion object {
         private const val REQUEST_IMAGES = 4101
         private const val REQUEST_PDF = 4102
+        private const val REQUEST_COMPRESS = 4103
         private const val PAGE_WIDTH = 595
         private const val PAGE_HEIGHT = 842
         private const val MAX_PDF_PAGES = 30
