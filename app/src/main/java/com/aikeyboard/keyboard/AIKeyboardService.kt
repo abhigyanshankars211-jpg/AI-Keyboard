@@ -756,27 +756,30 @@ class AIKeyboardService : InputMethodService() {
         if (isSensitiveField()) { Toast.makeText(this, "AI is disabled in password fields.", Toast.LENGTH_LONG).show(); return }
         val connection = currentInputConnection
         val selected = connection?.getSelectedText(0)?.toString().orEmpty()
-        val beforeCursor = if (selected.isBlank()) connection?.getTextBeforeCursor(1200, 0)?.toString().orEmpty() else ""
-        val editorText = selected.ifBlank { beforeCursor }
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
         val captureType = accessPrefs.getString("capture_type", "").orEmpty()
-        val capturedPackage = accessPrefs.getString("source_package", "").orEmpty()
-        val activePackage = currentInputEditorInfo?.packageName.orEmpty()
-        // Match Smart Reply's capture rules: it uses the same explicit
-        // selection/long-press capture, with the same 3-minute freshness window.
-        // Do not add a stricter package filter here; some IMEs report an empty
-        // editor package even while Smart Reply can correctly use this capture.
+        // Use exactly the same shared capture source and freshness window as Smart Reply.
         val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
             .takeIf {
                 it.isNotBlank() &&
                     age in 0L..180_000L &&
                     captureType in listOf("selection", "long_press")
             }
-        // Prefer the app's live exact selection; use the accessibility capture
-        // when tapping the IME toolbar caused the host selection to collapse.
-        val contextText = selected.ifBlank { capturedMessage ?: beforeCursor }
+        // Never prefill from the chat composer: it may contain an old pasted message.
+        // Ask AI starts blank unless the host exposes a live selection or a fresh capture.
+        val contextText = selected.ifBlank { capturedMessage.orEmpty() }
+        val editorText = selected
+        // Consume the capture on opening so it cannot be reused by the next Ask AI session.
+        if (capturedMessage != null) {
+            accessPrefs.edit()
+                .remove("selected_message")
+                .remove("captured_at")
+                .remove("capture_type")
+                .remove("source_package")
+                .apply()
+        }
         val question = EditText(this).apply {
             aiPromptInput = this
             setText(contextText)
@@ -841,8 +844,12 @@ class AIKeyboardService : InputMethodService() {
                 val prompt = question.text.toString().trim()
                 if (prompt.isBlank()) question.error = "Enter text first" else {
                     dialog.dismiss()
-                    if (capturedMessage != null) accessPrefs.edit().remove("selected_message").remove("captured_at").remove("capture_type").remove("source_package").apply()
-                    requestAi(prompt, defaultInstruction, replaceBeforeCursor = selected.isBlank() && capturedMessage == null && beforeCursor.isNotBlank(), originalTextToReplace = editorText.takeIf { it.isNotBlank() && capturedMessage == null })
+                    requestAi(
+                        prompt,
+                        defaultInstruction,
+                        replaceBeforeCursor = false,
+                        originalTextToReplace = editorText.takeIf { it.isNotBlank() }
+                    )
                 }
             }
         }
