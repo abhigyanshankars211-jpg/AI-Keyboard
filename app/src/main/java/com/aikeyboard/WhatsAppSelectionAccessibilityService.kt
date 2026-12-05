@@ -70,8 +70,14 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             try {
                 if (source != null) {
-                    animateCompletedWord(event, source)
-                    animatePopUpCompletedWord(event, source)
+                    // These are alternative modes: never run both animations for one word.
+                    if (isPopUpWordEnabled()) {
+                        hideFallingWord()
+                        animatePopUpCompletedWord(event, source)
+                    } else {
+                        hidePopUpWord()
+                        animateCompletedWord(event, source)
+                    }
                 }
             } finally {
                 source?.recycle()
@@ -378,11 +384,21 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
     private inner class PopUpWordView(private val word: String) :
         View(this@WhatsAppSelectionAccessibilityService) {
+        private val wordColor = intArrayOf(
+            Color.rgb(255, 55, 95),   // neon pink-red
+            Color.rgb(0, 205, 255),   // electric cyan
+            Color.rgb(190, 105, 255), // violet
+            Color.rgb(255, 175, 35),  // amber
+            Color.rgb(80, 235, 145),  // mint green
+            Color.rgb(255, 105, 205), // hot pink
+            Color.rgb(125, 155, 255), // periwinkle
+            Color.rgb(245, 235, 95)   // lemon
+        )[Math.floorMod(word.hashCode(), 8)]
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(255, 45, 75)
+            color = wordColor
             textSize = dp(19).toFloat()
             typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
-            setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.rgb(255, 35, 65))
+            setShadowLayer(dp(8).toFloat(), 0f, 0f, wordColor)
         }
         private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(55, 12, 20)
