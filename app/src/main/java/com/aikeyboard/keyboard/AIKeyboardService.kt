@@ -1099,7 +1099,12 @@ class AIKeyboardService : InputMethodService() {
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        background = roundedKey(if (special) specialColor else keyColor, 10)
+        val normalBackground = roundedKey(if (special) specialColor else keyColor, 10)
+        val pressedBackground = roundedKey(
+            if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135),
+            10
+        )
+        background = normalBackground
         setPadding(0, 0, 0, 0)
         minHeight = 0
         minimumHeight = 0
@@ -1107,13 +1112,11 @@ class AIKeyboardService : InputMethodService() {
         minimumWidth = 0
         isClickable = true
         isFocusable = false
-        val normalColor = if (special) specialColor else keyColor
-        val pressedColor = if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135)
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.animate().scaleX(0.94f).scaleY(0.90f).alpha(0.78f).setDuration(55).start()
-                    background = roundedKey(pressedColor, 10)
+                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.90f).setDuration(35).start()
+                    background = pressedBackground
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
@@ -1122,8 +1125,8 @@ class AIKeyboardService : InputMethodService() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(90).start()
-                    background = roundedKey(normalColor, 10)
+                    view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(55).start()
+                    background = normalBackground
                     if (label == "⌫") {
                         stopBackspaceRepeat()
                         return@setOnTouchListener true
