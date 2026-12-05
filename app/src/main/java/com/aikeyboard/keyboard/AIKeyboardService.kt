@@ -1030,8 +1030,14 @@ class AIKeyboardService : InputMethodService() {
         dialog.show()
         dialog.window?.apply {
             clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            // Keep the voice panel in the upper area so it never covers the visible IME.
+            setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            attributes = attributes.apply {
+                y = dp(20)
+                width = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(280))
+            }
             setSoftInputMode(
-                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
                     android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
             )
         }
