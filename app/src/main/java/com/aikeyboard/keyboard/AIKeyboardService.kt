@@ -108,14 +108,13 @@ class AIKeyboardService : InputMethodService() {
 
         val toolbarActions = listOf<() -> Unit>(
             {
-                Toast.makeText(this@AIKeyboardService, "AI prompt opened", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AIKeyboardService, "Gyan AI opened", Toast.LENGTH_SHORT).show()
                 showAiPrompt()
             },
             { showWritingTools() },
-            { requestSmartReplies() },
-            { showClipboardHistory() }
+            { requestSmartReplies() }
         )
-        val toolbarLabels = listOf("✦ AI", "AI Write", "Reply", "Clipboard")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -137,10 +136,9 @@ class AIKeyboardService : InputMethodService() {
                     minimumHeight = dp(44)
                     setPadding(dp(4), 0, dp(4), 0)
                     contentDescription = when (index) {
-                        0 -> "Open AI prompt"
+                        0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
-                        2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
+                        else -> "Generate smart replies"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -837,7 +835,7 @@ class AIKeyboardService : InputMethodService() {
                 addView(pasteButton, LinearLayout.LayoutParams(dp(104), dp(42)))
             })
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Ask AI").setView(wrapper)
+        val dialog = AlertDialog.Builder(this).setTitle("Gyan AI").setView(wrapper)
             .setNegativeButton("Cancel", null).setPositiveButton("Generate", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
