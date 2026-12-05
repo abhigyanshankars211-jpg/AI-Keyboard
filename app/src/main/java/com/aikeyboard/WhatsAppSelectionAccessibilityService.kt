@@ -71,7 +71,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
             source != null && source.isEditable && !source.isPassword && !event.isPassword
         ) {
-            pendingOutgoingMessage = source.text?.toString().orEmpty().take(5000)
+            pendingOutgoingMessage = (source.text?.toString().orEmpty()
+                .ifBlank { event.text.joinToString(" ") }).take(5000)
         }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
             isSendButtonEvent(event, source) && !event.isPassword
@@ -465,6 +466,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     )
 
     private fun triggerSpecialCelebration(message: String) {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("gyan_celebration_enabled", true)) return
         if (message.isBlank()) return
         val normalized = message.lowercase().replace(Regex("\\s+"), " ").trim()
         val matched = celebrationPhrases.firstOrNull { normalized.contains(it) } ?: return
@@ -572,9 +575,18 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val labels = listOfNotNull(
             source?.text?.toString(),
             source?.contentDescription?.toString(),
-            event.text.joinToString(" ")
+            event.text.joinToString(" "),
+            source?.viewIdResourceName
         ).map { it.trim().lowercase() }
-        return labels.any { it == "send" || it == "send message" || it == "send button" }
+        val hasSendLabel = labels.any {
+            it.contains("send") || it.contains("message_send") || it.contains("send_message")
+        }
+        // Some chat apps expose the send control as an unlabeled ImageButton.
+        // Accept that only when a matching phrase is already present in the draft.
+        val unlabeledSendImage = source?.isClickable == true &&
+            source.className?.toString()?.contains("ImageButton", ignoreCase = true) == true &&
+            celebrationPhrases.any { pendingOutgoingMessage.lowercase().contains(it) }
+        return hasSendLabel || unlabeledSendImage
     }
 
     private fun isCatSendBurstEnabled(): Boolean =

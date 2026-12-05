@@ -248,6 +248,21 @@ class MainActivity : Activity() {
             }
         }
         animationCard.addView(catBurstSwitch)
+        animationCard.addView(label(
+            "Play a full-screen fire and sparkle effect when a special phrase is sent or received in supported chat apps.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 10))
+        val gyanCelebrationSwitch = Switch(this).apply {
+            text = "Gyan Celebration"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("gyan_celebration_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("gyan_celebration_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Gyan Celebration ON" else "Gyan Celebration OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        animationCard.addView(gyanCelebrationSwitch)
         content.addView(animationCard, marginParams(bottom = 16))
 
         val keyboardCard = card()
