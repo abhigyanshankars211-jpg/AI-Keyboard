@@ -20,37 +20,36 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) return
 
-        val source = event.source ?: return
+        val source = event.source
+        val eventText = event.text.joinToString(" ").trim()
         try {
-            if (source.isPassword) return
+            if (event.isPassword || source?.isPassword == true) return
 
-            val directText = source.text?.toString().orEmpty()
-            val eventText = event.text.joinToString(" ").trim()
+            val directText = source?.text?.toString().orEmpty()
             val nodeText = directText.ifBlank { eventText }
             val candidates = mutableListOf<String>()
             val captureType: String
 
             if (selectionEvent || selectedViewEvent) {
-                // Both selection-changed and selected events can be emitted by
-                // different Android text widgets. Never substitute the whole
-                // message when a precise highlighted range is unavailable.
-                val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
-                val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
+                // Use the exact highlighted range. Some apps provide useful
+                // event text but no AccessibilityNodeInfo source.
+                val start = event.fromIndex.takeIf { it >= 0 }
+                    ?: source?.textSelectionStart ?: -1
+                val end = event.toIndex.takeIf { it >= 0 }
+                    ?: source?.textSelectionEnd ?: -1
                 if (start < 0 || end <= start || end > nodeText.length) return
                 candidates.add(nodeText.substring(start, end))
                 captureType = "selection"
             } else if (longPressEvent) {
-                // WhatsApp and several chat apps expose the pressed bubble rather
-                // than a text-selection range. Prefer text on the event node; if
-                // it is a wrapper, inspect only its bounded local subtree/ancestors.
-                if (source.isEditable) return
-                // Some apps populate AccessibilityEvent.text but leave source.text empty.
+                // A long-click event is itself explicit user intent. If Android
+                // omits its source node, use only text attached to that event.
+                if (source?.isEditable == true) return
                 val direct = nodeText.ifBlank {
-                    source.contentDescription?.toString().orEmpty()
+                    source?.contentDescription?.toString().orEmpty()
                 }.trim()
                 if (direct.isNotBlank()) {
                     candidates.add(direct)
-                } else {
+                } else if (source != null) {
                     collectLongPressedNodeText(source, candidates)
                 }
                 captureType = "long_press"
@@ -60,6 +59,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 // the immediately preceding sibling in the composer container:
                 // this is where native reply previews are commonly exposed.
                 // Never inspect the window root, later siblings, or chat history.
+                if (source == null) return
                 if (source.isEditable) {
                     collectImmediateReplyPreviewSibling(source, candidates)
                 } else {
@@ -94,7 +94,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
             // Apps may intentionally expose no selected/quoted text to accessibility.
         } finally {
-            source.recycle()
+            source?.recycle()
         }
     }
 
