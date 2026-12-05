@@ -148,7 +148,8 @@ class PdfToolsActivity : Activity() {
             var error: String? = null
             try {
                 val folder = File(cacheDir, "pdf").apply { mkdirs() }
-                output = File(folder, "GyanAI_Images_${System.currentTimeMillis()}.pdf")
+                val outputFile = File(folder, "GyanAI_Images_${System.currentTimeMillis()}.pdf")
+                output = outputFile
                 val document = PdfDocument()
                 try {
                     uris.forEachIndexed { index, uri ->
@@ -171,7 +172,7 @@ class PdfToolsActivity : Activity() {
                             bitmap.recycle()
                         }
                     }
-                    FileOutputStream(output).use { document.writeTo(it) }
+                    FileOutputStream(outputFile).use { document.writeTo(it) }
                 } finally {
                     document.close()
                 }
