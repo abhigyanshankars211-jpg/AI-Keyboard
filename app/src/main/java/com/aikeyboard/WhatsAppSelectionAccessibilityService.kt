@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -25,6 +26,9 @@ import android.view.animation.LinearInterpolator
  */
 class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var buddyView: BuddyView? = null
+    private var fallingWordView: FallingWordView? = null
+    private var fallingWordAnimator: ValueAnimator? = null
+    private var fallingWordParams: WindowManager.LayoutParams? = null
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
@@ -58,6 +62,9 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val source = event.source
         val eventText = event.text.joinToString(" ").trim()
         try {
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && source != null) {
+                animateCompletedWord(event, source)
+            }
             if (event.isPassword || source?.isPassword == true) return
 
             val directText = source?.text?.toString().orEmpty()
@@ -202,6 +209,121 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             } finally {
                 child.recycle()
             }
+        }
+    }
+
+    private fun isFallingWordsEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("falling_words_enabled", false)
+
+    /**
+     * Draws a short-lived visual copy of the newly completed word. The real
+     * text is committed by the IME immediately; this overlay never edits it.
+     */
+    private fun animateCompletedWord(event: AccessibilityEvent, source: AccessibilityNodeInfo) {
+        if (!isFallingWordsEnabled() || !isKeyboardVisible() ||
+            !source.isEditable || source.isPassword || event.isPassword
+        ) {
+            hideFallingWord()
+            return
+        }
+        val text = source.text?.toString().orEmpty()
+        if (text.isBlank()) return
+        val cursor = source.textSelectionStart.takeIf { it in 1..text.length }
+            ?: (event.fromIndex + event.addedCount).takeIf { it in 1..text.length }
+            ?: return
+        // Animate only when a word has just been completed by a space.
+        if (!text[cursor - 1].isWhitespace()) return
+        val word = text.substring(0, cursor - 1)
+            .takeLastWhile { Character.isLetterOrDigit(it) || it == '\'' || it == '’' }
+            .take(28)
+        if (word.isBlank()) return
+
+        val bounds = Rect()
+        source.getBoundsInScreen(bounds)
+        if (bounds.width() < dp(100) || bounds.height() < dp(24)) return
+        val characterBounds = RectF()
+        val hasCaretBounds = android.os.Build.VERSION.SDK_INT >= 26 &&
+            try { source.getTextCharacterLocation(cursor - 1, characterBounds) } catch (_: Exception) { false }
+        val targetX = if (hasCaretBounds) {
+            (characterBounds.right - bounds.left).coerceIn(dp(24).toFloat(), bounds.width() - dp(8).toFloat())
+        } else {
+            (bounds.width() * 0.78f).coerceIn(dp(24).toFloat(), bounds.width() - dp(8).toFloat())
+        }
+        val targetY = if (hasCaretBounds) {
+            (characterBounds.bottom - bounds.top).coerceIn(dp(20).toFloat(), bounds.height() - dp(4).toFloat())
+        } else {
+            bounds.height() * 0.62f
+        }
+
+        hideFallingWord()
+        val view = FallingWordView(word, targetX, targetY).also { fallingWordView = it }
+        val params = WindowManager.LayoutParams(
+            bounds.width(),
+            bounds.height(),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).also {
+            it.gravity = Gravity.TOP or Gravity.LEFT
+            it.x = bounds.left
+            it.y = bounds.top
+            fallingWordParams = it
+        }
+        try {
+            buddyWindowManager.addView(view, params)
+            fallingWordAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 620L
+                interpolator = android.view.animation.DecelerateInterpolator()
+                addUpdateListener {
+                    view.progress = it.animatedValue as Float
+                    view.invalidate()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (fallingWordView === view) hideFallingWord()
+                    }
+                })
+                start()
+            }
+        } catch (_: Exception) {
+            hideFallingWord()
+        }
+    }
+
+    private fun hideFallingWord() {
+        fallingWordAnimator?.cancel()
+        fallingWordAnimator = null
+        fallingWordView?.let { view ->
+            try { if (view.parent != null) buddyWindowManager.removeView(view) } catch (_: Exception) {}
+        }
+        fallingWordView = null
+        fallingWordParams = null
+    }
+
+    private inner class FallingWordView(
+        private val word: String,
+        private val targetX: Float,
+        private val targetY: Float
+    ) : View(this@WhatsAppSelectionAccessibilityService) {
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = dp(16).toFloat()
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+        }
+        var progress = 0f
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val startY = -dp(20).toFloat()
+            val baseline = startY + (targetY - startY) * progress
+            val width = textPaint.measureText(word)
+            val x = (targetX - width).coerceAtLeast(dp(8).toFloat())
+            textPaint.alpha = (220 * (1f - (progress * 0.12f))).toInt().coerceIn(0, 255)
+            canvas.drawText(word, x, baseline, textPaint)
         }
     }
 
