@@ -312,7 +312,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         private val targetY: Float
     ) : View(this@WhatsAppSelectionAccessibilityService) {
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = Color.RED
             textSize = dp(16).toFloat()
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
