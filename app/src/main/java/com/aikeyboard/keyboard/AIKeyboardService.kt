@@ -108,14 +108,14 @@ class AIKeyboardService : InputMethodService() {
 
         val toolbarActions = listOf<() -> Unit>(
             {
-                Toast.makeText(this@AIKeyboardService, "AI prompt opened", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AIKeyboardService, "Gyan AI opened", Toast.LENGTH_SHORT).show()
                 showAiPrompt()
             },
             { showWritingTools() },
             { requestSmartReplies() },
             { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ AI", "AI Write", "Reply", "Clipboard")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -137,7 +137,7 @@ class AIKeyboardService : InputMethodService() {
                     minimumHeight = dp(44)
                     setPadding(dp(4), 0, dp(4), 0)
                     contentDescription = when (index) {
-                        0 -> "Open AI prompt"
+                        0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
                         else -> "Open clipboard history"
@@ -149,7 +149,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams())
+                addView(actionButton, toolParams(listOf(1.2f, 1.0f, 0.85f, 0.7f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -837,7 +837,7 @@ class AIKeyboardService : InputMethodService() {
                 addView(pasteButton, LinearLayout.LayoutParams(dp(104), dp(42)))
             })
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Ask AI").setView(wrapper)
+        val dialog = AlertDialog.Builder(this).setTitle("Gyan AI").setView(wrapper)
             .setNegativeButton("Cancel", null).setPositiveButton("Generate", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1145,7 +1145,7 @@ class AIKeyboardService : InputMethodService() {
         setMargins(dp(1), dp(2), dp(1), dp(2))
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+    private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         setMargins(dp(3), dp(1), dp(3), dp(1))
     }
 
