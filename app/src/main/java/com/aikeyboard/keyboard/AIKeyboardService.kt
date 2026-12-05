@@ -984,7 +984,7 @@ class AIKeyboardService : InputMethodService() {
                     connection.readTimeout = 30000
                     connection.getInputStream().use { BitmapFactory.decodeStream(it) }
                 }
-                Handler(Looper.getMainLooper()).post { if (bitmap != null && !isFinishing) preview.setImageBitmap(bitmap) }
+                Handler(Looper.getMainLooper()).post { if (bitmap != null) preview.setImageBitmap(bitmap) }
             } catch (_: Exception) {
                 Handler(Looper.getMainLooper()).post {
                     preview.setImageDrawable(roundedKey(Color.rgb(45, 45, 55), 12))
