@@ -196,8 +196,12 @@ class PdfToolsActivity : Activity() {
                     if (originalSize > 0L) totalOriginal += originalSize
 
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                        ?: throw IllegalStateException("Could not read image ${index + 1}.")
+                    val boundsStream = contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Could not open selected image ${index + 1}.")
+                    boundsStream.use { input ->
+                        // inJustDecodeBounds intentionally returns null; dimensions are populated in Options.
+                        BitmapFactory.decodeStream(input, null, bounds)
+                    }
                     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
                         throw IllegalStateException("Unsupported or invalid image ${index + 1}.")
                     }
