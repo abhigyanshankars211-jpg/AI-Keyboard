@@ -203,7 +203,7 @@ class PdfToolsActivity : Activity() {
                     }
                     val maxDimension = 2560
                     var sample = 1
-                    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) {
+                    while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) {
                         sample *= 2
                     }
                     val bitmap = contentResolver.openInputStream(uri)?.use { input ->
