@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation", "feature/gyan-ai-text-to-voice" ]
+    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation", "feature/gyan-ai-text-to-voice", "feature/pdf-tools" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
