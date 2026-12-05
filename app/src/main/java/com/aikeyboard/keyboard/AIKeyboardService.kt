@@ -133,17 +133,10 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showClipboardHistory() },
-            { showTextToVoicePrompt() },
-            {
-                try {
-                    startActivity(Intent(this@AIKeyboardService, PdfToolsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: Exception) {
-                    Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
-                }
-            }
+            { showToolsMenu() },
+            { showTextToVoicePrompt() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard", "🔊 Voice", "PDF")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools", "🔊 Voice")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -168,9 +161,8 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        3 -> "Open clipboard history"
-                        4 -> "Open Text to Voice"
-                        else -> "Open PDF Tools"
+                        3 -> "Open tools menu: Clipboard and PDF"
+                        else -> "Open Text to Voice"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -179,7 +171,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.7f, 0.8f, 0.6f)[index]))
+                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.95f, 0.85f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -427,6 +419,32 @@ class AIKeyboardService : InputMethodService() {
         } catch (_: Exception) {
             // Clipboard access can be restricted by the host app or Android version.
         }
+    }
+
+    private fun showToolsMenu() {
+        val tools = arrayOf("Clipboard History", "PDF Tools")
+        AlertDialog.Builder(this)
+            .setTitle("Gyan AI Tools")
+            .setItems(tools) { _, which ->
+                when (which) {
+                    0 -> showClipboardHistory()
+                    1 -> {
+                        try {
+                            startActivity(Intent(this@AIKeyboardService, PdfToolsActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {
+                            Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .create()
+            .also { dialog ->
+                attachDialogToKeyboard(dialog)
+                dialog.show()
+                applyDarkDialog(dialog)
+            }
     }
 
     private fun showClipboardHistory() {
