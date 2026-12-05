@@ -54,14 +54,11 @@ module.exports = async function handler(req, res) {
           "Accept": "application/json"
         },
         body: JSON.stringify({
-          mode: "Image Generation",
           prompt: prompt.trim(),
           height: 1024,
           width: 1024,
-          cfg_scale: 0,
-          image: null,
+          cfg_scale: 1,
           samples: 1,
-          seed: 0,
           steps: 4
         }),
         signal: AbortSignal.timeout(90000)
