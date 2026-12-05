@@ -15,9 +15,10 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        if (!selectionEvent && !longPressEvent && !quotedReplyChange) return
+        if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) return
 
         val source = event.source ?: return
         try {
@@ -27,9 +28,10 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             val candidates = mutableListOf<String>()
             val captureType: String
 
-            if (selectionEvent) {
-                // Editable text fields are valid selection sources too. Only password
-                // fields are excluded; capture exactly the highlighted range.
+            if (selectionEvent || selectedViewEvent) {
+                // Both selection-changed and selected events can be emitted by
+                // different Android text widgets. Never substitute the whole
+                // message when a precise highlighted range is unavailable.
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
                 if (start < 0 || end <= start || end > directText.length) return
