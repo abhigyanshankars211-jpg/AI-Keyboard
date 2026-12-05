@@ -57,14 +57,24 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) startBuddyWalking()
             }
         }
-        if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) return
-
         val source = event.source
+        // Text-change events must be handled before the selection/reply filter.
+        // Otherwise Falling Words never receives the event that completes a word.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            try {
+                if (source != null) animateCompletedWord(event, source)
+            } finally {
+                source?.recycle()
+            }
+            return
+        }
+        if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) {
+            source?.recycle()
+            return
+        }
+
         val eventText = event.text.joinToString(" ").trim()
         try {
-            if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && source != null) {
-                animateCompletedWord(event, source)
-            }
             if (event.isPassword || source?.isPassword == true) return
 
             val directText = source?.text?.toString().orEmpty()
