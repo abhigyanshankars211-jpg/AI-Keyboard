@@ -9,6 +9,8 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.view.MotionEvent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +26,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -838,8 +841,12 @@ class AIKeyboardService : InputMethodService() {
             })
         }
         val dialog = AlertDialog.Builder(this).setTitle("Gyan AI").setView(wrapper)
-            .setNegativeButton("Cancel", null).setPositiveButton("Generate", null).create()
+            .setNegativeButton("Cancel", null).setNeutralButton("Image", null).setPositiveButton("Generate", null).create()
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showImageGenerationPrompt()
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val prompt = question.text.toString().trim()
                 if (prompt.isBlank()) question.error = "Enter text first" else {
@@ -859,6 +866,200 @@ class AIKeyboardService : InputMethodService() {
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         question.requestFocus()
     }
+    private fun showImageGenerationPrompt() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Image generation is disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val promptInput = EditText(this).apply {
+            // Route this dialog's text field to the keyboard's own key handlers,
+            // just like the main Gyan AI prompt editor.
+            aiPromptInput = this
+            hint = "Describe the image you want to create…"
+            minLines = 3
+            maxLines = 6
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isFocusableInTouchMode = true
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+            addView(TextView(this@AIKeyboardService).apply {
+                text = "Create an image from your description. This uses a separate image service; your existing Text AI model is unchanged."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
+            addView(promptInput)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gyan AI · Image Generation")
+            .setView(content)
+            .setNegativeButton("Back", null)
+            .setPositiveButton("Generate", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val prompt = promptInput.text.toString().trim()
+                if (prompt.isBlank()) {
+                    promptInput.error = "Describe the image first"
+                    promptInput.requestFocus()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                generateImage(prompt)
+            }
+        }
+        dialog.setOnDismissListener {
+            if (aiPromptInput === promptInput) aiPromptInput = null
+            updateSuggestions()
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        // Keep the custom keyboard connected to this EditText so letters,
+        // space, enter and long-press backspace all edit the image prompt.
+        promptInput.requestFocus()
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        )
+    }
+
+    private fun generateImage(prompt: String) {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val backendUrl = prefs.getString("backend_url", "").orEmpty()
+        val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
+        if (backendUrl.isBlank() || token.isBlank()) {
+            Toast.makeText(this, "Please sign in and configure the secure backend first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val loading = ProgressDialog(this).apply {
+            setMessage("Creating your image…")
+            setCancelable(false)
+        }
+        attachDialogToKeyboard(loading)
+        loading.show()
+        serviceScope.launch {
+            val result = com.aikeyboard.ai.ImageGenerationProvider(backendUrl) { token }.generate(prompt)
+            if (loading.isShowing) loading.dismiss()
+            result.onSuccess { generated ->
+                showGeneratedImage(generated)
+            }.onFailure { error ->
+                showAiError(error.message ?: "Image generation failed. Please try again.")
+            }
+        }
+    }
+
+    private fun showGeneratedImage(generated: com.aikeyboard.ai.GeneratedImage) {
+        val preview = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            minimumHeight = dp(220)
+            setBackgroundColor(Color.rgb(24, 24, 24))
+        }
+        var readyBitmap: android.graphics.Bitmap? = null
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(4))
+            addView(preview, LinearLayout.LayoutParams.MATCH_PARENT, dp(300))
+            if (!generated.url.isNullOrBlank()) {
+                addView(TextView(this@AIKeyboardService).apply {
+                    text = "Image link: " + generated.url
+                    textSize = 11f
+                    setTextColor(Color.LTGRAY)
+                    setTextIsSelectable(true)
+                    setPadding(0, dp(8), 0, 0)
+                })
+            }
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Your image is ready")
+            .setView(wrapper)
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Copy link", null)
+            .setPositiveButton("Send to chat", null)
+            .create()
+        dialog.setOnShowListener {
+            val sendButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            sendButton.isEnabled = false
+            sendButton.setOnClickListener {
+                val bitmap = readyBitmap
+                if (bitmap == null) {
+                    Toast.makeText(this, "Image is still loading. Please wait.", Toast.LENGTH_SHORT).show()
+                } else {
+                    shareGeneratedImage(bitmap)
+                    dialog.dismiss()
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                generated.url?.let { url ->
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Generated image", url))
+                    Toast.makeText(this, "Image link copied", Toast.LENGTH_SHORT).show()
+                } ?: Toast.makeText(this, "This image was returned as an embedded image.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val bitmap = if (!generated.base64.isNullOrBlank()) {
+                    val bytes = Base64.decode(generated.base64, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else {
+                    val remoteUrl = generated.url ?: throw IllegalStateException("No image URL returned.")
+                    val connection = java.net.URL(remoteUrl).openConnection()
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 30000
+                    connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+                }
+                Handler(Looper.getMainLooper()).post {
+                    if (bitmap != null) {
+                        readyBitmap = bitmap
+                        preview.setImageBitmap(bitmap)
+                        if (dialog.isShowing) dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                    } else {
+                        preview.setImageDrawable(roundedKey(Color.rgb(45, 45, 55), 12))
+                    }
+                }
+            } catch (_: Exception) {
+                Handler(Looper.getMainLooper()).post {
+                    preview.setImageDrawable(roundedKey(Color.rgb(45, 45, 55), 12))
+                    Toast.makeText(this@AIKeyboardService, "Could not load image for sharing.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun shareGeneratedImage(bitmap: android.graphics.Bitmap) {
+        try {
+            val imageDir = java.io.File(cacheDir, "images").apply { mkdirs() }
+            val imageFile = java.io.File(imageDir, "gyan_image_${System.currentTimeMillis()}.png")
+            java.io.FileOutputStream(imageFile).use { output ->
+                if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)) {
+                    throw IllegalStateException("Could not prepare image for sharing.")
+                }
+            }
+            val imageUri = androidx.core.content.FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                imageFile
+            )
+            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(android.content.Intent.EXTRA_STREAM, imageUri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Generated image", imageUri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = android.content.Intent.createChooser(sendIntent, "Send generated image").apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+        } catch (error: Exception) {
+            Toast.makeText(this, error.message ?: "Could not share image.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun requestAi(
         prompt: String,
         instruction: String,
