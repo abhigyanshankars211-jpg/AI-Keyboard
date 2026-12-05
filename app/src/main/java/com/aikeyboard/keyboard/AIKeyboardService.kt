@@ -764,15 +764,15 @@ class AIKeyboardService : InputMethodService() {
         val captureType = accessPrefs.getString("capture_type", "").orEmpty()
         val capturedPackage = accessPrefs.getString("source_package", "").orEmpty()
         val activePackage = currentInputEditorInfo?.packageName.orEmpty()
-        // Accept only a very recent explicit capture from the app currently being
-        // typed in. This prevents a previous screen/message from leaking into Ask AI.
+        // Match Smart Reply's capture rules: it uses the same explicit
+        // selection/long-press capture, with the same 3-minute freshness window.
+        // Do not add a stricter package filter here; some IMEs report an empty
+        // editor package even while Smart Reply can correctly use this capture.
         val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
             .takeIf {
                 it.isNotBlank() &&
-                    age in 0L..30_000L &&
-                    captureType in listOf("selection", "long_press") &&
-                    capturedPackage.isNotBlank() &&
-                    capturedPackage == activePackage
+                    age in 0L..180_000L &&
+                    captureType in listOf("selection", "long_press")
             }
         // Prefer the app's live exact selection; use the accessibility capture
         // when tapping the IME toolbar caused the host selection to collapse.
