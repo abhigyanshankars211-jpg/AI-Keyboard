@@ -2,10 +2,14 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk" ]
+    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   build:
@@ -25,6 +29,14 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Restore original release signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/keystore
+          gh run download 47403786592 --repo "$GITHUB_REPOSITORY" --name ai-keyboard-signing-key-backup --dir app/keystore
+          test -s app/keystore/release-keystore.jks
+
       - name: Prepare release signing key
         id: signing
         env:
@@ -34,7 +46,9 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
           mkdir -p app/keystore
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+          if [ -s app/keystore/release-keystore.jks ]; then
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
             echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > app/keystore/release-keystore.jks
             echo "generated=false" >> "$GITHUB_OUTPUT"
           else
