@@ -58,8 +58,8 @@ class PdfToolsActivity : Activity() {
         root.addView(toolButton("PDF to Images", "Convert each PDF page into a PNG image.") {
             if (!busy) pickPdf()
         })
-        root.addView(toolButton("Compress PDF", "Reduce PDF size by optimizing page images. Best for scanned/image-heavy PDFs.") {
-            if (!busy) pickPdfForCompression()
+        root.addView(toolButton("Compress PDF", "Reduce file size. This image-based compression may make text non-selectable.") {
+            if (!busy) confirmCompression()
         })
 
         progress = ProgressBar(this).apply { visibility = View.GONE }
@@ -116,6 +116,15 @@ class PdfToolsActivity : Activity() {
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
         startActivityForResult(intent, REQUEST_IMAGES)
+    }
+
+    private fun confirmCompression() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Compress PDF")
+            .setMessage("This mode reduces file size by converting each page into an optimized image. Text may no longer be selectable or searchable. Continue?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Choose PDF") { _, _ -> pickPdfForCompression() }
+            .show()
     }
 
     private fun pickPdfForCompression() {
