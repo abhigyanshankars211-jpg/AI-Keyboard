@@ -435,9 +435,14 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val labels = listOfNotNull(
             source?.text?.toString(),
             source?.contentDescription?.toString(),
+            source?.viewIdResourceName,
             event.text.joinToString(" ")
         ).map { it.trim().lowercase() }
-        return labels.any { it == "send" || it == "send message" || it == "send button" }
+        return labels.any { label ->
+            label == "send" || label == "send message" || label == "send button" ||
+                label.contains("send_message") || label.endsWith("/id/send") ||
+                label == "भेजें" || label == "भेजो" || label == "send"
+        }
     }
 
     private fun isCatSendBurstEnabled(): Boolean =
