@@ -762,11 +762,21 @@ class AIKeyboardService : InputMethodService() {
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
         val captureType = accessPrefs.getString("capture_type", "").orEmpty()
-        // Ask AI must use an explicit user selection/long-press only.
-        // A reply-preview capture can be a different/adjacent chat message.
+        val capturedPackage = accessPrefs.getString("source_package", "").orEmpty()
+        val activePackage = currentInputEditorInfo?.packageName.orEmpty()
+        // Accept only a very recent explicit capture from the app currently being
+        // typed in. This prevents a previous screen/message from leaking into Ask AI.
         val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
-            .takeIf { it.isNotBlank() && age in 0L..120_000L && captureType in listOf("selection", "long_press") }
-        val contextText = capturedMessage ?: editorText
+            .takeIf {
+                it.isNotBlank() &&
+                    age in 0L..30_000L &&
+                    captureType in listOf("selection", "long_press") &&
+                    capturedPackage.isNotBlank() &&
+                    capturedPackage == activePackage
+            }
+        // Prefer the app's live exact selection; use the accessibility capture
+        // when tapping the IME toolbar caused the host selection to collapse.
+        val contextText = selected.ifBlank { capturedMessage ?: beforeCursor }
         val question = EditText(this).apply {
             aiPromptInput = this
             setText(contextText)
