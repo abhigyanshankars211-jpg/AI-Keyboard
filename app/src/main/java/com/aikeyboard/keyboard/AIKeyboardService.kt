@@ -422,29 +422,54 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun showToolsMenu() {
-        val tools = arrayOf("Clipboard History", "PDF Tools")
-        AlertDialog.Builder(this)
-            .setTitle("Gyan AI Tools")
-            .setItems(tools) { _, which ->
-                when (which) {
-                    0 -> showClipboardHistory()
-                    1 -> {
-                        try {
-                            startActivity(Intent(this@AIKeyboardService, PdfToolsActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (_: Exception) {
-                            Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+        val options = listOf(
+            "📋  Clipboard History" to { showClipboardHistory() },
+            "📄  PDF Tools" to {
+                try {
+                    startActivity(Intent(this@AIKeyboardService, PdfToolsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
                 }
             }
+        )
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(20, 24, 35))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gyan AI Tools")
+            .setView(content)
             .setNegativeButton("Close", null)
             .create()
-            .also { dialog ->
-                attachDialogToKeyboard(dialog)
-                dialog.show()
-                applyDarkDialog(dialog)
+        options.forEachIndexed { index, option ->
+            val item = TextView(this).apply {
+                text = option.first
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(16), dp(14), dp(16))
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {
+                    dialog.dismiss()
+                    option.second.invoke()
+                }
             }
+            content.addView(item, LinearLayout.LayoutParams(-1, dp(56)))
+            if (index != options.lastIndex) {
+                content.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(65, 70, 85))
+                }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.black)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.rgb(130, 180, 255))
     }
 
     private fun showClipboardHistory() {
