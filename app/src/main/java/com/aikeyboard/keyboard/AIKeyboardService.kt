@@ -3,6 +3,7 @@ package com.aikeyboard.keyboard
 import android.app.AlertDialog
 import android.app.ProgressDialog
 import android.content.ClipboardManager
+import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import android.inputmethodservice.InputMethodService
@@ -38,6 +39,7 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.aikeyboard.PdfToolsActivity
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
@@ -132,9 +134,16 @@ class AIKeyboardService : InputMethodService() {
             { showWritingTools() },
             { requestSmartReplies() },
             { showClipboardHistory() },
-            { showTextToVoicePrompt() }
+            { showTextToVoicePrompt() },
+            {
+                try {
+                    startActivity(Intent(this@AIKeyboardService, PdfToolsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
+                }
+            }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard", "🔊 Voice")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard", "🔊 Voice", "PDF")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -160,7 +169,8 @@ class AIKeyboardService : InputMethodService() {
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
                         3 -> "Open clipboard history"
-                        else -> "Open Text to Voice"
+                        4 -> "Open Text to Voice"
+                        else -> "Open PDF Tools"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -169,7 +179,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.7f, 0.8f)[index]))
+                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.7f, 0.8f, 0.6f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
