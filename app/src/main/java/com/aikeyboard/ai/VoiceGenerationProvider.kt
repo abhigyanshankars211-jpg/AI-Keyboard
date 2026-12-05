@@ -51,7 +51,7 @@ class VoiceGenerationProvider(
             if (encoded.isBlank()) return@withContext Result.failure(IllegalStateException("No audio was returned."))
             val bytes = Base64.decode(encoded, Base64.DEFAULT)
             if (bytes.size < 44) return@withContext Result.failure(IllegalStateException("The generated audio file is invalid."))
-            Result.success(GeneratedVoice(bytes, json.optString("language", language), json.optString("model").takeIf { it.isNotBlank() }))
+            Result.success(GeneratedVoice(bytes, json?.optString("language", language) ?: language, json?.optString("model")?.takeIf { it.isNotBlank() }))
         } catch (_: java.net.SocketTimeoutException) {
             Result.failure(IllegalStateException("Voice generation timed out. Please try again."))
         } catch (_: Exception) {
