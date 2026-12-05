@@ -236,7 +236,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                     hideBuddy()
                     return
                 }
-                val height = dp(22)
+                val height = dp(28)
                 val width = bounds.width()
                 val view = buddyView ?: BuddyView().also { buddyView = it }
                 val params = buddyParams ?: WindowManager.LayoutParams(
@@ -252,7 +252,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 params.gravity = Gravity.TOP or Gravity.LEFT
                 params.x = bounds.left
                 // Keep the character above the field's top edge so it never covers typed text.
-                params.y = bounds.top - height + dp(2)
+                params.y = bounds.top - height
                 if (view.parent == null) {
                     buddyWindowManager.addView(view, params)
                 } else {
@@ -271,18 +271,27 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val view = buddyView ?: return
         val params = buddyParams ?: return
         if (view.parent == null) return
+        // Keep the overlay fixed over the input box. Only move the cat inside it.
         buddyHandler.removeCallbacks(buddyIdleTask)
-        buddyAnimator?.cancel()
         view.isSitting = false
-        val travel = (params.width - dp(22)).coerceAtLeast(0).toFloat()
-        buddyAnimator = ValueAnimator.ofFloat(0f, travel).apply {
-            duration = 3200L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { view.translationX = it.animatedValue as Float }
-            start()
+        if (buddyAnimator?.isRunning != true) {
+            val travel = (params.width - dp(28)).coerceAtLeast(0).toFloat()
+            buddyAnimator?.cancel()
+            buddyAnimator = ValueAnimator.ofFloat(0f, travel).apply {
+                duration = 2600L
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    view.buddyOffset = it.animatedValue as Float
+                    view.walkingFrame = (it.currentPlayTime / 180L) % 2L == 0L
+                    view.invalidate()
+                }
+                start()
+            }
         }
-        buddyHandler.postDelayed(buddyIdleTask, 1400L)
+        // Continuous typing keeps the walk alive; pause only after typing stops.
+        buddyHandler.postDelayed(buddyIdleTask, 1000L)
     }
 
     private fun stopBuddyWalking() {
@@ -290,7 +299,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         buddyAnimator = null
         buddyView?.apply {
             isSitting = true
-            translationX = 0f
+            walkingFrame = false
             invalidate()
         }
     }
@@ -309,30 +318,33 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private inner class BuddyView : View(this@WhatsAppSelectionAccessibilityService) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         var isSitting = true
+        var buddyOffset = 0f
+        var walkingFrame = false
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val scale = resources.displayMetrics.density
             canvas.save()
             canvas.scale(scale, scale)
-            val cx = 11f
-            val cy = 10f
+            canvas.translate(buddyOffset / scale, 0f)
+            val cx = 14f
+            val cy = 13f
             // Tiny friendly 2D orange cat; transparent canvas keeps the text unobstructed.
             paint.color = Color.rgb(255, 174, 75)
-            canvas.drawOval(cx - 7f, cy - 5f, cx + 7f, cy + 6f, paint)
-            canvas.drawCircle(cx, cy - 5f, 5.5f, paint)
+            canvas.drawOval(cx - 8f, cy - 6f, cx + 8f, cy + 7f, paint)
+            canvas.drawCircle(cx, cy - 6f, 6f, paint)
             val ear = android.graphics.Path().apply {
-                moveTo(cx - 5f, cy - 8f); lineTo(cx - 4f, cy - 14f); lineTo(cx, cy - 9f); close()
-                moveTo(cx + 1f, cy - 9f); lineTo(cx + 5f, cy - 14f); lineTo(cx + 6f, cy - 7f); close()
+                moveTo(cx - 6f, cy - 9f); lineTo(cx - 5f, cy - 16f); lineTo(cx, cy - 10f); close()
+                moveTo(cx + 1f, cy - 10f); lineTo(cx + 6f, cy - 16f); lineTo(cx + 7f, cy - 8f); close()
             }
             canvas.drawPath(ear, paint)
             paint.color = Color.rgb(65, 48, 42)
-            canvas.drawCircle(cx - 2f, cy - 5f, 0.7f, paint)
-            canvas.drawCircle(cx + 2f, cy - 5f, 0.7f, paint)
-            canvas.drawCircle(cx, cy - 2.5f, 0.8f, paint)
+            canvas.drawCircle(cx - 2.5f, cy - 6f, 0.8f, paint)
+            canvas.drawCircle(cx + 2.5f, cy - 6f, 0.8f, paint)
+            canvas.drawCircle(cx, cy - 3f, 0.8f, paint)
             paint.strokeWidth = 1f
             paint.style = Paint.Style.STROKE
-            canvas.drawLine(cx - 2f, cy + 5f, cx - 4f, cy + (if (isSitting) 7f else 9f), paint)
-            canvas.drawLine(cx + 2f, cy + 5f, cx + 4f, cy + (if (isSitting) 7f else 9f), paint)
+            canvas.drawLine(cx - 3f, cy + 6f, cx - 5f, cy + (if (isSitting) 9f else if (walkingFrame) 12f else 8f), paint)
+            canvas.drawLine(cx + 3f, cy + 6f, cx + 5f, cy + (if (isSitting) 9f else if (walkingFrame) 8f else 12f), paint)
             paint.style = Paint.Style.FILL
             canvas.restore()
         }
