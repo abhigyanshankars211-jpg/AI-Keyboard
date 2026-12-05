@@ -61,6 +61,9 @@ class PdfToolsActivity : Activity() {
         root.addView(toolButton("Compress PDF", "Reduce file size. This image-based compression may make text non-selectable.") {
             if (!busy) confirmCompression()
         })
+        root.addView(toolButton("Image Compressor", "Compress multiple photos while keeping visual quality high. Processed offline.") {
+            if (!busy) pickImagesForCompression()
+        })
 
         progress = ProgressBar(this).apply { visibility = View.GONE }
         root.addView(progress)
@@ -118,6 +121,15 @@ class PdfToolsActivity : Activity() {
         startActivityForResult(intent, REQUEST_IMAGES)
     }
 
+    private fun pickImagesForCompression() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(intent, REQUEST_IMAGE_COMPRESS)
+    }
+
     private fun confirmCompression() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Compress PDF")
@@ -159,6 +171,85 @@ class PdfToolsActivity : Activity() {
             }
             REQUEST_PDF -> data.data?.let { convertPdfToImages(it) }
             REQUEST_COMPRESS -> data.data?.let { compressPdf(it) }
+            REQUEST_IMAGE_COMPRESS -> {
+                val uris = mutableListOf<Uri>()
+                data.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+                }
+                if (uris.isEmpty()) data.data?.let { uris.add(it) }
+                if (uris.isNotEmpty()) compressImages(uris)
+            }
+        }
+    }
+
+    private fun compressImages(uris: List<Uri>) {
+        setBusy(true, "Compressing ${uris.size} image(s) with high visual quality…")
+        thread {
+            val outputs = mutableListOf<File>()
+            var totalOriginal = 0L
+            var totalCompressed = 0L
+            var error: String? = null
+            try {
+                val folder = File(cacheDir, "images").apply { mkdirs() }
+                uris.forEachIndexed { index, uri ->
+                    val originalSize = contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                    if (originalSize > 0L) totalOriginal += originalSize
+
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        ?: throw IllegalStateException("Could not read image ${index + 1}.")
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                        throw IllegalStateException("Unsupported or invalid image ${index + 1}.")
+                    }
+                    val maxDimension = 2560
+                    var sample = 1
+                    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) {
+                        sample *= 2
+                    }
+                    val bitmap = contentResolver.openInputStream(uri)?.use { input ->
+                        BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        })
+                    } ?: throw IllegalStateException("Could not decode image ${index + 1}.")
+                    try {
+                        val outputFile = File(folder, "GyanAI_Compressed_Image_${System.currentTimeMillis()}_${index + 1}.webp")
+                        var quality = 84
+                        var bytes = ByteArray(0)
+                        while (quality >= 72) {
+                            bytes = java.io.ByteArrayOutputStream().use { stream ->
+                                bitmap.compress(Bitmap.CompressFormat.WEBP, quality, stream)
+                                stream.toByteArray()
+                            }
+                            if (originalSize <= 0L || bytes.size < originalSize || quality == 72) break
+                            quality -= 6
+                        }
+                        FileOutputStream(outputFile).use { it.write(bytes) }
+                        outputs.add(outputFile)
+                        totalCompressed += outputFile.length()
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Could not compress selected images."
+            }
+            runOnUiThread {
+                if (error != null) {
+                    setBusy(false, error!!)
+                } else if (outputs.isNotEmpty()) {
+                    val saved = if (totalOriginal > 0L) (100.0 * (totalOriginal - totalCompressed) / totalOriginal).toInt() else 0
+                    val message = if (saved > 0) {
+                        "${outputs.size} image(s) compressed. Total size reduced by about $saved%."
+                    } else {
+                        "${outputs.size} image(s) optimized. Some formats may not become smaller."
+                    }
+                    setBusy(false, message)
+                    shareFiles(outputs, "image/webp")
+                } else {
+                    setBusy(false, "No images were compressed.")
+                }
+            }
         }
     }
 
@@ -388,6 +479,7 @@ class PdfToolsActivity : Activity() {
         private const val REQUEST_IMAGES = 4101
         private const val REQUEST_PDF = 4102
         private const val REQUEST_COMPRESS = 4103
+        private const val REQUEST_IMAGE_COMPRESS = 4104
         private const val PAGE_WIDTH = 595
         private const val PAGE_HEIGHT = 842
         private const val MAX_PDF_PAGES = 30
