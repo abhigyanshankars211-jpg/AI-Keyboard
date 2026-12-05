@@ -762,8 +762,10 @@ class AIKeyboardService : InputMethodService() {
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
         val captureType = accessPrefs.getString("capture_type", "").orEmpty()
+        // Ask AI must use an explicit user selection/long-press only.
+        // A reply-preview capture can be a different/adjacent chat message.
         val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
-            .takeIf { it.isNotBlank() && age in 0L..600_000L && captureType in listOf("selection", "long_press", "reply_preview") }
+            .takeIf { it.isNotBlank() && age in 0L..120_000L && captureType in listOf("selection", "long_press") }
         val contextText = capturedMessage ?: editorText
         val question = EditText(this).apply {
             aiPromptInput = this
