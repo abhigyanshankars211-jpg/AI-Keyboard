@@ -38,13 +38,18 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 candidates.add(directText.substring(start, end))
                 captureType = "selection"
             } else if (longPressEvent) {
-                // Long-press/selected text is explicit user intent. Capture only
-                // the touched non-editable message node.
+                // WhatsApp and several chat apps expose the pressed bubble rather
+                // than a text-selection range. Prefer text on the event node; if
+                // it is a wrapper, inspect only its bounded local subtree/ancestors.
                 if (source.isEditable) return
-                val touchedText = directText.ifBlank {
+                val direct = directText.ifBlank {
                     source.contentDescription?.toString().orEmpty()
+                }.trim()
+                if (direct.isNotBlank()) {
+                    candidates.add(direct)
+                } else {
+                    collectLongPressedNodeText(source, candidates)
                 }
-                if (touchedText.isNotBlank()) candidates.add(touchedText)
                 captureType = "long_press"
             } else {
                 // Some apps report the composer (an editable node) as the source
