@@ -550,7 +550,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 val twinkle = (0.35f + 0.65f * kotlin.math.abs(sin(seed + p * 18f))).coerceIn(0f, 1f)
                 paint.color = if (i % 3 == 0) Color.WHITE else Color.rgb(255, 205, 85)
                 paint.alpha = (fade * twinkle).toInt()
-                paint.strokeWidth = dp(1.5f)
+                paint.strokeWidth = 1.5f * resources.displayMetrics.density
                 canvas.drawLine(x - dp(4), y, x + dp(4), y, paint)
                 canvas.drawLine(x, y - dp(4), x, y + dp(4), paint)
                 canvas.drawCircle(x, y, dp(1.5f).toFloat(), paint)
