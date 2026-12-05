@@ -16,9 +16,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         event ?: return
         val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
         val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
-        val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        if (!selectionEvent && !longPressEvent && !selectedViewEvent && !quotedReplyChange) return
+        if (!selectionEvent && !longPressEvent && !quotedReplyChange) return
 
         val source = event.source ?: return
         try {
@@ -36,7 +35,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 if (start < 0 || end <= start || end > directText.length) return
                 candidates.add(directText.substring(start, end))
                 captureType = "selection"
-            } else if (longPressEvent || selectedViewEvent) {
+            } else if (longPressEvent) {
                 // Long-press/selected text is explicit user intent. Capture only
                 // the touched non-editable message node.
                 if (source.isEditable) return
@@ -70,9 +69,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             val previousType = prefs.getString("capture_type", "").orEmpty()
             val previousAt = prefs.getLong("captured_at", 0L)
             val previousIsFreshSelection = previousType == "selection" &&
-                System.currentTimeMillis() - previousAt in 0L..600_000L
-            // Do not let a later generic reply-preview event overwrite highlighted text.
-            if (captureType == "reply_preview" && previousIsFreshSelection) return
+                System.currentTimeMillis() - previousAt in 0L..120_000L
+            // Once exact highlighted text is captured, ignore subsequent generic
+            // long-press/reply-preview events. They often expose a neighbouring
+            // message or the composer rather than the highlighted substring.
+            if (previousIsFreshSelection && captureType != "selection") return
 
             prefs.edit()
                 .putString("selected_message", message)
