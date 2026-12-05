@@ -1,8 +1,20 @@
 package com.aikeyboard
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.os.Handler
+import android.os.Looper
+import android.view.animation.LinearInterpolator
 
 /**
  * Cross-app Smart Reply context helper.
@@ -11,6 +23,16 @@ import android.view.accessibility.AccessibilityNodeInfo
  * It never traverses the active window or reads conversation history.
  */
 class WhatsAppSelectionAccessibilityService : AccessibilityService() {
+    private var buddyView: BuddyView? = null
+    private var buddyAnimator: ValueAnimator? = null
+    private var buddyParams: WindowManager.LayoutParams? = null
+    private val buddyHandler = Handler(Looper.getMainLooper())
+    private val buddyIdleTask = Runnable { stopBuddyWalking() }
+    private val buddyWindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
@@ -18,6 +40,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            updateBuddyAnchor()
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) startBuddyWalking()
+        }
         if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) return
 
         val source = event.source
@@ -170,5 +197,129 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = Unit
+    private fun updateBuddyAnchor() {
+        try {
+            val root = rootInActiveWindow ?: return
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            try {
+                if (focused == null || !focused.isEditable || focused.isPassword || !focused.isVisibleToUser) {
+                    hideBuddy()
+                    return
+                }
+                val bounds = Rect()
+                focused.getBoundsInScreen(bounds)
+                if (bounds.width() < dp(100) || bounds.top < dp(24)) {
+                    hideBuddy()
+                    return
+                }
+                val height = dp(22)
+                val width = bounds.width()
+                val view = buddyView ?: BuddyView().also { buddyView = it }
+                val params = buddyParams ?: WindowManager.LayoutParams(
+                    width, height,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).also { buddyParams = it }
+                params.width = width
+                params.height = height
+                params.gravity = Gravity.TOP or Gravity.LEFT
+                params.x = bounds.left
+                // Keep the character above the field's top edge so it never covers typed text.
+                params.y = bounds.top - height + dp(2)
+                if (view.parent == null) {
+                    buddyWindowManager.addView(view, params)
+                } else {
+                    buddyWindowManager.updateViewLayout(view, params)
+                }
+            } finally {
+                focused?.recycle()
+                root.recycle()
+            }
+        } catch (_: Exception) {
+            // Some apps do not expose the focused editor to accessibility.
+        }
+    }
+
+    private fun startBuddyWalking() {
+        val view = buddyView ?: return
+        val params = buddyParams ?: return
+        if (view.parent == null) return
+        buddyHandler.removeCallbacks(buddyIdleTask)
+        buddyAnimator?.cancel()
+        view.isSitting = false
+        val travel = (params.width - dp(22)).coerceAtLeast(0).toFloat()
+        buddyAnimator = ValueAnimator.ofFloat(0f, travel).apply {
+            duration = 3200L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { view.translationX = it.animatedValue as Float }
+            start()
+        }
+        buddyHandler.postDelayed(buddyIdleTask, 1400L)
+    }
+
+    private fun stopBuddyWalking() {
+        buddyAnimator?.cancel()
+        buddyAnimator = null
+        buddyView?.apply {
+            isSitting = true
+            translationX = 0f
+            invalidate()
+        }
+    }
+
+    private fun hideBuddy() {
+        buddyHandler.removeCallbacks(buddyIdleTask)
+        buddyAnimator?.cancel()
+        buddyAnimator = null
+        buddyView?.let { view ->
+            try { if (view.parent != null) buddyWindowManager.removeView(view) } catch (_: Exception) {}
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private inner class BuddyView : View(this@WhatsAppSelectionAccessibilityService) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        var isSitting = true
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val scale = resources.displayMetrics.density
+            canvas.save()
+            canvas.scale(scale, scale)
+            val cx = 11f
+            val cy = 10f
+            // Tiny friendly 2D orange cat; transparent canvas keeps the text unobstructed.
+            paint.color = Color.rgb(255, 174, 75)
+            canvas.drawOval(cx - 7f, cy - 5f, cx + 7f, cy + 6f, paint)
+            canvas.drawCircle(cx, cy - 5f, 5.5f, paint)
+            val ear = android.graphics.Path().apply {
+                moveTo(cx - 5f, cy - 8f); lineTo(cx - 4f, cy - 14f); lineTo(cx, cy - 9f); close()
+                moveTo(cx + 1f, cy - 9f); lineTo(cx + 5f, cy - 14f); lineTo(cx + 6f, cy - 7f); close()
+            }
+            canvas.drawPath(ear, paint)
+            paint.color = Color.rgb(65, 48, 42)
+            canvas.drawCircle(cx - 2f, cy - 5f, 0.7f, paint)
+            canvas.drawCircle(cx + 2f, cy - 5f, 0.7f, paint)
+            canvas.drawCircle(cx, cy - 2.5f, 0.8f, paint)
+            paint.strokeWidth = 1f
+            paint.style = Paint.Style.STROKE
+            canvas.drawLine(cx - 2f, cy + 5f, cx - 4f, cy + (if (isSitting) 7f else 9f), paint)
+            canvas.drawLine(cx + 2f, cy + 5f, cx + 4f, cy + (if (isSitting) 7f else 9f), paint)
+            paint.style = Paint.Style.FILL
+            canvas.restore()
+        }
+    }
+
+    override fun onInterrupt() {
+        hideBuddy()
+    }
+
+    override fun onDestroy() {
+        hideBuddy()
+        super.onDestroy()
+    }
 }
