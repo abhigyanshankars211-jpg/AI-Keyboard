@@ -322,7 +322,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             textSize = dp(17).toFloat()
             typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
             style = Paint.Style.STROKE
-            strokeWidth = dp(1.5f).toFloat()
+            strokeWidth = dp(2).toFloat()
         }
         private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(255, 190, 70)
@@ -355,7 +355,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             val sparkleY = baseline - dp(12).toFloat()
             val drift = dp(10).toFloat() * (1f - progress.coerceIn(0f, 1f))
             canvas.drawCircle(centerX - dp(15) - drift, sparkleY, dp(2).toFloat(), sparklePaint)
-            canvas.drawCircle(centerX + dp(13) + drift, sparkleY - dp(5), dp(1.5f).toFloat(), sparklePaint)
+            canvas.drawCircle(centerX + dp(13) + drift, sparkleY - dp(5), dp(2).toFloat(), sparklePaint)
             canvas.restore()
         }
     }
