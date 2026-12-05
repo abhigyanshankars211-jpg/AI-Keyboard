@@ -872,11 +872,15 @@ class AIKeyboardService : InputMethodService() {
             return
         }
         val promptInput = EditText(this).apply {
+            // Route this dialog's text field to the keyboard's own key handlers,
+            // just like the main Gyan AI prompt editor.
+            aiPromptInput = this
             hint = "Describe the image you want to create…"
             minLines = 3
             maxLines = 6
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(14), dp(12), dp(14), dp(12))
+            isFocusableInTouchMode = true
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -899,14 +903,26 @@ class AIKeyboardService : InputMethodService() {
                 val prompt = promptInput.text.toString().trim()
                 if (prompt.isBlank()) {
                     promptInput.error = "Describe the image first"
+                    promptInput.requestFocus()
                     return@setOnClickListener
                 }
                 dialog.dismiss()
                 generateImage(prompt)
             }
         }
+        dialog.setOnDismissListener {
+            if (aiPromptInput === promptInput) aiPromptInput = null
+            updateSuggestions()
+        }
         attachDialogToKeyboard(dialog)
         dialog.show()
+        // Keep the custom keyboard connected to this EditText so letters,
+        // space, enter and long-press backspace all edit the image prompt.
+        promptInput.requestFocus()
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        )
     }
 
     private fun generateImage(prompt: String) {
