@@ -131,8 +131,14 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                     ?: source?.textSelectionStart ?: -1
                 val end = event.toIndex.takeIf { it >= 0 }
                     ?: source?.textSelectionEnd ?: -1
-                if (start < 0 || end <= start || end > nodeText.length) return
-                candidates.add(nodeText.substring(start, end))
+                val exactRange = if (start >= 0 && end > start && end <= nodeText.length) {
+                    nodeText.substring(start, end)
+                } else ""
+                // Some chat apps expose only the highlighted text in event.text
+                // and omit the source node or selection indices.
+                val selectedText = exactRange.ifBlank { eventText.trim() }
+                if (selectedText.isBlank()) return
+                candidates.add(selectedText)
                 captureType = "selection"
             } else if (longPressEvent) {
                 // A long-click event is itself explicit user intent. If Android
