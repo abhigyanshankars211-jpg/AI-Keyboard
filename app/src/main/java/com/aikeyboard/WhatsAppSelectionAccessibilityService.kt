@@ -12,6 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.os.Handler
 import android.os.Looper
 import android.view.animation.LinearInterpolator
@@ -40,10 +41,17 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
-            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
-            updateBuddyAnchor()
-            if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) startBuddyWalking()
+        val buddyUiEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (buddyUiEvent) {
+            if (!isBuddyEnabled() || !isKeyboardVisible()) {
+                hideBuddy()
+            } else {
+                updateBuddyAnchor()
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) startBuddyWalking()
+            }
         }
         if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) return
 
@@ -197,7 +205,23 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun isBuddyEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("keyboard_buddy_enabled", true)
+
+    private fun isKeyboardVisible(): Boolean {
+        return try {
+            windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun updateBuddyAnchor() {
+        if (!isBuddyEnabled() || !isKeyboardVisible()) {
+            hideBuddy()
+            return
+        }
         try {
             val root = rootInActiveWindow ?: return
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
