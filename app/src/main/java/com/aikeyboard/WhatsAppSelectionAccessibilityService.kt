@@ -26,19 +26,33 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             if (event.isPassword || source?.isPassword == true) return
 
             val directText = source?.text?.toString().orEmpty()
-            val nodeText = directText.ifBlank { eventText }
+            val eventTexts = event.text.map { it?.toString().orEmpty() }
+                .filter { it.isNotBlank() }
+            val nodeText = directText.ifBlank { eventTexts.firstOrNull().orEmpty() }
             val candidates = mutableListOf<String>()
             val captureType: String
 
             if (selectionEvent || selectedViewEvent) {
-                // Use the exact highlighted range. Some apps provide useful
-                // event text but no AccessibilityNodeInfo source.
-                val start = event.fromIndex.takeIf { it >= 0 }
-                    ?: source?.textSelectionStart ?: -1
-                val end = event.toIndex.takeIf { it >= 0 }
-                    ?: source?.textSelectionEnd ?: -1
-                if (start < 0 || end <= start || end > nodeText.length) return
-                candidates.add(nodeText.substring(start, end))
+                // Selection offsets are reported relative to the text carried
+                // by the accessibility event on many Android views. Prefer that
+                // exact event payload when it contains the requested range;
+                // otherwise use the source node's text. This avoids dropping a
+                // valid selection when source.text is stale or differs from
+                // event.text (a common cross-app accessibility inconsistency).
+                var start = event.fromIndex.takeIf { it >= 0 } ?: -1
+                var end = event.toIndex.takeIf { it >= 0 } ?: -1
+                if (start < 0 || end <= start) {
+                    start = source?.textSelectionStart ?: -1
+                    end = source?.textSelectionEnd ?: -1
+                }
+                if (start < 0 || end <= start) return
+
+                val selectedRange = eventTexts.firstOrNull { end <= it.length }
+                    ?.substring(start, end)
+                    ?: directText.takeIf { end <= it.length }?.substring(start, end)
+                    ?: return
+                if (selectedRange.isBlank()) return
+                candidates.add(selectedRange)
                 captureType = "selection"
             } else if (longPressEvent) {
                 // A long-click event is itself explicit user intent. If Android
