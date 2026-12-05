@@ -112,9 +112,10 @@ class AIKeyboardService : InputMethodService() {
                 showAiPrompt()
             },
             { showWritingTools() },
-            { requestSmartReplies() }
+            { requestSmartReplies() },
+            { showClipboardHistory() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -138,7 +139,8 @@ class AIKeyboardService : InputMethodService() {
                     contentDescription = when (index) {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
-                        else -> "Generate smart replies"
+                        2 -> "Generate smart replies"
+                        else -> "Open clipboard history"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -147,7 +149,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams())
+                addView(actionButton, toolParams(listOf(1.2f, 1.0f, 0.85f, 0.7f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -1143,7 +1145,7 @@ class AIKeyboardService : InputMethodService() {
         setMargins(dp(1), dp(2), dp(1), dp(2))
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+    private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         setMargins(dp(3), dp(1), dp(3), dp(1))
     }
 
