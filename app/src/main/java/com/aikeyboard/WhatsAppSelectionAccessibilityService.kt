@@ -30,6 +30,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var fallingWordParams: WindowManager.LayoutParams? = null
     private var popUpWordView: PopUpWordView? = null
     private var popUpWordAnimator: ValueAnimator? = null
+    private var catSendAnimator: ValueAnimator? = null
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
