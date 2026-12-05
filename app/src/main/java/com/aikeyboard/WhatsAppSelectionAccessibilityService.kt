@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.os.Handler
 import android.os.Looper
 import android.view.animation.LinearInterpolator
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Cross-app Smart Reply context helper.
@@ -31,6 +33,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var popUpWordView: PopUpWordView? = null
     private var popUpWordAnimator: ValueAnimator? = null
     private var catSendAnimator: ValueAnimator? = null
+    private var celebrationView: CelebrationView? = null
+    private var celebrationAnimator: ValueAnimator? = null
+    private var pendingOutgoingMessage: String = ""
+    private var lastCelebrationKey: String = ""
+    private var lastCelebrationAt: Long = 0L
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
@@ -61,6 +68,18 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             }
         }
         val source = event.source
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+            source != null && source.isEditable && !source.isPassword && !event.isPassword
+        ) {
+            pendingOutgoingMessage = source.text?.toString().orEmpty().take(5000)
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            isSendButtonEvent(event, source) && !event.isPassword
+        ) {
+            val outgoing = pendingOutgoingMessage
+            pendingOutgoingMessage = ""
+            triggerSpecialCelebration(outgoing)
+        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
             isSendButtonEvent(event, source) && isCatSendBurstEnabled() &&
             isBuddyEnabled() && isKeyboardVisible()
@@ -70,6 +89,9 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             try {
                 if (source != null) {
+                    if (!source.isEditable && !source.isPassword && !event.isPassword) {
+                        triggerSpecialCelebration(source.text?.toString().orEmpty())
+                    }
                     // These are alternative modes: never run both animations for one word.
                     if (isPopUpWordEnabled()) {
                         hideFallingWord()
@@ -92,6 +114,9 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val eventText = event.text.joinToString(" ").trim()
         try {
             if (event.isPassword || source?.isPassword == true) return
+            if (quotedReplyChange && source != null && !source.isEditable) {
+                triggerSpecialCelebration(source.text?.toString().orEmpty().ifBlank { source.contentDescription?.toString().orEmpty() })
+            }
 
             val directText = source?.text?.toString().orEmpty()
             val nodeText = directText.ifBlank { eventText }
@@ -431,6 +456,118 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val celebrationPhrases = listOf(
+        "i love you",
+        "pyar",
+        "miss you",
+        "congratulations",
+        "yaad aarahi hai"
+    )
+
+    private fun triggerSpecialCelebration(message: String) {
+        if (message.isBlank()) return
+        val normalized = message.lowercase().replace(Regex("\\s+"), " ").trim()
+        val matched = celebrationPhrases.firstOrNull { normalized.contains(it) } ?: return
+        val now = System.currentTimeMillis()
+        if (matched == lastCelebrationKey && now - lastCelebrationAt < 2500L) return
+        lastCelebrationKey = matched
+        lastCelebrationAt = now
+        showFullScreenCelebration()
+    }
+
+    private fun showFullScreenCelebration() {
+        celebrationAnimator?.cancel()
+        celebrationView?.let { old ->
+            try { if (old.parent != null) buddyWindowManager.removeView(old) } catch (_: Exception) {}
+        }
+        val view = CelebrationView().also { celebrationView = it }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).also {
+            it.gravity = Gravity.TOP or Gravity.LEFT
+        }
+        try {
+            buddyWindowManager.addView(view, params)
+            celebrationAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 4200L
+                addUpdateListener {
+                    view.progress = it.animatedValue as Float
+                    view.invalidate()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (celebrationView === view) {
+                            try { if (view.parent != null) buddyWindowManager.removeView(view) } catch (_: Exception) {}
+                            celebrationView = null
+                            celebrationAnimator = null
+                        }
+                    }
+                })
+                start()
+            }
+        } catch (_: Exception) {
+            celebrationView = null
+            celebrationAnimator = null
+        }
+    }
+
+    private inner class CelebrationView : View(this@WhatsAppSelectionAccessibilityService) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        var progress = 0f
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val p = progress.coerceIn(0f, 1f)
+            val fade = (255f * (1f - p * p)).toInt().coerceIn(0, 255)
+            canvas.drawColor(Color.argb((24f * (1f - p)).toInt(), 8, 5, 18))
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val baseY = h * (0.88f + 0.05f * p)
+            for (i in 0 until 34) {
+                val seed = i * 1.73f
+                val x = (w * ((i * 37 % 101) / 100f) + sin(p * 8f + seed) * dp(24)).coerceIn(0f, w)
+                val rise = (p * (0.75f + (i % 7) * 0.035f)) % 1f
+                val y = baseY - rise * h * 0.82f
+                val radius = dp(2 + (i % 4)).toFloat() * (1f - p * 0.35f)
+                paint.color = when (i % 4) {
+                    0 -> Color.rgb(255, 75, 24)
+                    1 -> Color.rgb(255, 170, 35)
+                    2 -> Color.rgb(255, 225, 105)
+                    else -> Color.rgb(255, 90, 145)
+                }
+                paint.alpha = fade
+                canvas.drawCircle(x, y, radius.coerceAtLeast(1f), paint)
+            }
+            for (i in 0 until 52) {
+                val seed = i * 2.41f
+                val x = (w * ((i * 19 % 97) / 96f) + sin(seed + p * 12f) * dp(18)).coerceIn(0f, w)
+                val y = h * (0.12f + ((i * 29 % 83) / 100f)) - p * h * 0.08f
+                val twinkle = (0.35f + 0.65f * kotlin.math.abs(sin(seed + p * 18f))).coerceIn(0f, 1f)
+                paint.color = if (i % 3 == 0) Color.WHITE else Color.rgb(255, 205, 85)
+                paint.alpha = (fade * twinkle).toInt()
+                paint.strokeWidth = 1.5f * resources.displayMetrics.density
+                canvas.drawLine(x - dp(4), y, x + dp(4), y, paint)
+                canvas.drawLine(x, y - dp(4), x, y + dp(4), paint)
+                canvas.drawCircle(x, y, (1.5f * resources.displayMetrics.density), paint)
+            }
+            paint.alpha = 255
+        }
+    }
+
+    private fun hideFullScreenCelebration() {
+        celebrationAnimator?.cancel()
+        celebrationAnimator = null
+        celebrationView?.let { view ->
+            try { if (view.parent != null) buddyWindowManager.removeView(view) } catch (_: Exception) {}
+        }
+        celebrationView = null
+    }
+
     private fun isSendButtonEvent(event: AccessibilityEvent, source: AccessibilityNodeInfo?): Boolean {
         val labels = listOfNotNull(
             source?.text?.toString(),
@@ -698,6 +835,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         hideBuddy()
         hideFallingWord()
         hidePopUpWord()
+        hideFullScreenCelebration()
         catSendAnimator?.cancel()
         super.onDestroy()
     }
