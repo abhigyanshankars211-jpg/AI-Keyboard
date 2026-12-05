@@ -553,7 +553,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 paint.strokeWidth = 1.5f * resources.displayMetrics.density
                 canvas.drawLine(x - dp(4), y, x + dp(4), y, paint)
                 canvas.drawLine(x, y - dp(4), x, y + dp(4), paint)
-                canvas.drawCircle(x, y, dp(1.5f).toFloat(), paint)
+                canvas.drawCircle(x, y, (1.5f * resources.displayMetrics.density), paint)
             }
             paint.alpha = 255
         }
