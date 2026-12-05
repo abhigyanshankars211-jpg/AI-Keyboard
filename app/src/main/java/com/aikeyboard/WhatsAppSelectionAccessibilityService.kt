@@ -50,6 +50,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (buddyUiEvent) {
+            if (!isKeyboardVisible()) hideFallingWord()
             if (!isBuddyEnabled() || !isKeyboardVisible()) {
                 hideBuddy()
             } else {
