@@ -177,6 +177,44 @@ class MainActivity : Activity() {
         typingCard.addView(autoSpaceSwitch)
         content.addView(typingCard, marginParams(bottom = 16))
 
+        val buddyCard = card()
+        buddyCard.addView(sectionTitle("KEYBOARD BUDDY"))
+        buddyCard.addView(label(
+            "Show the tiny walking character only while the keyboard is open in supported apps.",
+            13f, textMuted, false
+        ), marginParams(top = 6, bottom = 10))
+        val buddySwitch = Switch(this).apply {
+            text = "Keyboard Buddy"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("keyboard_buddy_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("keyboard_buddy_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Keyboard Buddy ON" else "Keyboard Buddy OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        buddyCard.addView(buddySwitch)
+        content.addView(buddyCard, marginParams(bottom = 16))
+
+        val fallingWordsCard = card()
+        fallingWordsCard.addView(sectionTitle("FALLING WORDS"))
+        fallingWordsCard.addView(label(
+            "Animate each completed word as it falls into the message field. The text is inserted normally without delaying typing.",
+            13f, textMuted, false
+        ), marginParams(top = 6, bottom = 10))
+        val fallingWordsSwitch = Switch(this).apply {
+            text = "Falling Words"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("falling_words_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("falling_words_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Falling Words ON" else "Falling Words OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        fallingWordsCard.addView(fallingWordsSwitch)
+        content.addView(fallingWordsCard, marginParams(bottom = 16))
+
         val keyboardCard = card()
         keyboardCard.addView(sectionTitle("ENABLE YOUR KEYBOARD"))
         keyboardCard.addView(label("Activate AI Keyboard in Android settings, then select it as your current keyboard.", 13f, textMuted, false),
