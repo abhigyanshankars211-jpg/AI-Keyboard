@@ -585,7 +585,7 @@ class AIKeyboardService : InputMethodService() {
             try {
                 val request = AIRequest(
                     prompt = contextText,
-                    instruction = "Write exactly three distinct, short, natural replies to this incoming message. Match its language and style, including Hinglish. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
+                    instruction = "Write exactly three distinct, short, natural replies to this incoming message. First identify the language actually used in the incoming message and reply in that same language and writing style. If the incoming message is English, write all three replies in natural English only; do not use Hindi or Hinglish. If the incoming message is Hinglish (Hindi expressed in Roman script, mixed naturally with English), write all three replies in natural Hinglish using Roman script. If it is Hindi in Devanagari, reply in Hindi using Devanagari. Do not translate or switch languages. Keep the replies consistent with the incoming message language even if the app or keyboard language is different. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
                 )
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
