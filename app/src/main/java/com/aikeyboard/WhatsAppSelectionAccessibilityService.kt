@@ -25,6 +25,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             if (source.isPassword) return
 
             val directText = source.text?.toString().orEmpty()
+            val eventText = event.text.joinToString(" ").trim()
+            val nodeText = directText.ifBlank { eventText }
             val candidates = mutableListOf<String>()
             val captureType: String
 
@@ -34,15 +36,16 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 // message when a precise highlighted range is unavailable.
                 val start = event.fromIndex.takeIf { it >= 0 } ?: source.textSelectionStart
                 val end = event.toIndex.takeIf { it >= 0 } ?: source.textSelectionEnd
-                if (start < 0 || end <= start || end > directText.length) return
-                candidates.add(directText.substring(start, end))
+                if (start < 0 || end <= start || end > nodeText.length) return
+                candidates.add(nodeText.substring(start, end))
                 captureType = "selection"
             } else if (longPressEvent) {
                 // WhatsApp and several chat apps expose the pressed bubble rather
                 // than a text-selection range. Prefer text on the event node; if
                 // it is a wrapper, inspect only its bounded local subtree/ancestors.
                 if (source.isEditable) return
-                val direct = directText.ifBlank {
+                // Some apps populate AccessibilityEvent.text but leave source.text empty.
+                val direct = nodeText.ifBlank {
                     source.contentDescription?.toString().orEmpty()
                 }.trim()
                 if (direct.isNotBlank()) {
