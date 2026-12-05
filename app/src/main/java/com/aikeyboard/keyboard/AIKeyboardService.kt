@@ -978,7 +978,8 @@ class AIKeyboardService : InputMethodService() {
                     val bytes = Base64.decode(generated.base64, Base64.DEFAULT)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 } else {
-                    val connection = java.net.URL(generated.url).openConnection()
+                    val remoteUrl = generated.url ?: throw IllegalStateException("No image URL returned.")
+                    val connection = java.net.URL(remoteUrl).openConnection()
                     connection.connectTimeout = 15000
                     connection.readTimeout = 30000
                     connection.getInputStream().use { BitmapFactory.decodeStream(it) }
