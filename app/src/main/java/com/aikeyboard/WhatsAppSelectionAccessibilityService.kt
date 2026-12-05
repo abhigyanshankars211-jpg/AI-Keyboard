@@ -28,6 +28,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var fallingWordView: FallingWordView? = null
     private var fallingWordAnimator: ValueAnimator? = null
     private var fallingWordParams: WindowManager.LayoutParams? = null
+    private var popUpWordView: PopUpWordView? = null
+    private var popUpWordAnimator: ValueAnimator? = null
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
@@ -58,11 +60,18 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             }
         }
         val source = event.source
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            isSendButtonEvent(event, source) && isCatSendBurstEnabled() &&
+            isBuddyEnabled() && isKeyboardVisible()
+        ) celebrateCatSend()
         // Text-change events must be handled before the selection/reply filter.
         // Otherwise Falling Words never receives the event that completes a word.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             try {
-                if (source != null) animateCompletedWord(event, source)
+                if (source != null) {
+                    animateCompletedWord(event, source)
+                    animatePopUpCompletedWord(event, source)
+                }
             } finally {
                 source?.recycle()
             }
@@ -296,6 +305,149 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         }
     }
 
+
+    private fun isPopUpWordEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("word_popup_enabled", false)
+
+    private fun animatePopUpCompletedWord(event: AccessibilityEvent, source: AccessibilityNodeInfo) {
+        if (!isPopUpWordEnabled() || !isKeyboardVisible() ||
+            !source.isEditable || source.isPassword || event.isPassword
+        ) {
+            hidePopUpWord()
+            return
+        }
+        val text = source.text?.toString().orEmpty()
+        if (text.isBlank()) return
+        val cursor = source.textSelectionStart.takeIf { it in 1..text.length }
+            ?: (event.fromIndex + event.addedCount).takeIf { it in 1..text.length }
+            ?: return
+        if (!text[cursor - 1].isWhitespace()) return
+        val word = text.substring(0, cursor - 1)
+            .takeLastWhile { Character.isLetterOrDigit(it) || it == '\'' || it == '’' }
+            .take(28)
+        if (word.isBlank()) return
+        val bounds = Rect()
+        source.getBoundsInScreen(bounds)
+        if (bounds.width() < dp(100) || bounds.top < dp(40)) return
+        hidePopUpWord()
+        val overlayHeight = dp(58)
+        val view = PopUpWordView(word).also { popUpWordView = it }
+        val params = WindowManager.LayoutParams(
+            bounds.width(), overlayHeight,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).also {
+            it.gravity = Gravity.TOP or Gravity.LEFT
+            it.x = bounds.left
+            it.y = bounds.top - overlayHeight - dp(3)
+        }
+        try {
+            buddyWindowManager.addView(view, params)
+            popUpWordAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 540L
+                interpolator = android.view.animation.OvershootInterpolator(1.25f)
+                addUpdateListener {
+                    view.progress = it.animatedValue as Float
+                    view.invalidate()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (popUpWordView === view) hidePopUpWord()
+                    }
+                })
+                start()
+            }
+        } catch (_: Exception) {
+            hidePopUpWord()
+        }
+    }
+
+    private fun hidePopUpWord() {
+        popUpWordAnimator?.cancel()
+        popUpWordAnimator = null
+        popUpWordView?.let { view ->
+            try { if (view.parent != null) buddyWindowManager.removeView(view) } catch (_: Exception) {}
+        }
+        popUpWordView = null
+    }
+
+    private inner class PopUpWordView(private val word: String) :
+        View(this@WhatsAppSelectionAccessibilityService) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 45, 75)
+            textSize = dp(19).toFloat()
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.rgb(255, 35, 65))
+        }
+        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(55, 12, 20)
+            textSize = dp(19).toFloat()
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+        }
+        private val sparkle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 70) }
+        var progress = 0f
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val p = progress.coerceIn(0f, 1f)
+            val width = fill.measureText(word)
+            val x = ((this.width - width) / 2f).coerceAtLeast(dp(6).toFloat())
+            val baseline = height - dp(7) - (dp(36) * p)
+            val scale = 0.72f + 0.28f * p
+            val alpha = (255 * (1f - p * 0.12f)).toInt()
+            canvas.save()
+            canvas.rotate(-5f * (1f - p), this.width / 2f, baseline)
+            canvas.scale(scale, scale, this.width / 2f, baseline)
+            fill.alpha = alpha
+            outline.alpha = alpha
+            canvas.drawText(word, x, baseline, outline)
+            canvas.drawText(word, x, baseline, fill)
+            sparkle.alpha = (220 * (1f - p)).toInt()
+            canvas.drawCircle(this.width / 2f - dp(22), baseline - dp(12), dp(2).toFloat(), sparkle)
+            canvas.drawCircle(this.width / 2f + dp(24), baseline - dp(20), dp(2).toFloat(), sparkle)
+            canvas.restore()
+        }
+    }
+
+    private fun isSendButtonEvent(event: AccessibilityEvent, source: AccessibilityNodeInfo?): Boolean {
+        val labels = listOfNotNull(
+            source?.text?.toString(),
+            source?.contentDescription?.toString(),
+            event.text.joinToString(" ")
+        ).map { it.trim().lowercase() }
+        return labels.any { it == "send" || it == "send message" || it == "send button" }
+    }
+
+    private fun isCatSendBurstEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("cat_send_burst_enabled", false)
+
+    private fun celebrateCatSend() {
+        val view = buddyView ?: return
+        if (view.parent == null) return
+        catSendAnimator?.cancel()
+        catSendAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 650L
+            addUpdateListener {
+                view.sendCelebrationProgress = it.animatedValue as Float
+                view.invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    view.sendCelebrationProgress = 0f
+                    view.invalidate()
+                    catSendAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
     private fun hideFallingWord() {
         fallingWordAnimator?.cancel()
         fallingWordAnimator = null
@@ -475,6 +627,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         var isSitting = true
         var buddyOffset = 0f
         var walkingFrame = false
+        var sendCelebrationProgress = 0f
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val scale = resources.displayMetrics.density
@@ -483,6 +636,21 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             canvas.translate(buddyOffset / scale, 0f)
             val cx = 14f
             val cy = 13f
+            val celebration = sendCelebrationProgress.coerceIn(0f, 1f)
+            if (celebration > 0f) {
+                val jump = kotlin.math.sin(celebration * Math.PI).toFloat() * 17f
+                canvas.translate(0f, -jump)
+                if (celebration > 0.58f) {
+                    val burst = ((celebration - 0.58f) / 0.42f).coerceIn(0f, 1f)
+                    paint.color = Color.rgb(255, 196, 70)
+                    paint.alpha = (255 * (1f - burst)).toInt()
+                    val radius = 2f + burst * 3f
+                    canvas.drawCircle(cx - 12f - burst * 8f, cy - 3f, radius, paint)
+                    canvas.drawCircle(cx + 12f + burst * 8f, cy - 8f, radius, paint)
+                    canvas.drawCircle(cx, cy - 19f - burst * 5f, radius, paint)
+                    paint.alpha = 255
+                }
+            }
             // Tiny friendly 2D orange cat; transparent canvas keeps the text unobstructed.
             paint.color = Color.rgb(255, 174, 75)
             canvas.drawOval(cx - 8f, cy - 6f, cx + 8f, cy + 7f, paint)
@@ -511,6 +679,9 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         hideBuddy()
+        hideFallingWord()
+        hidePopUpWord()
+        catSendAnimator?.cancel()
         super.onDestroy()
     }
 }
