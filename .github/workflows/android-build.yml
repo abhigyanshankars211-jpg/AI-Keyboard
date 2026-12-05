@@ -65,7 +65,7 @@ jobs:
       - name: Build debug and signed release APKs
         env:
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
-          BACKEND_BASE_URL: https://ai-keyboard-arpj18qqs-abhigyanshankars211-jpg.vercel.app
+          BACKEND_BASE_URL: https://ai-keyboard-p927cu45m-abhigyanshankars211-jpg.vercel.app
           RELEASE_STORE_FILE: keystore/release-keystore.jks
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
