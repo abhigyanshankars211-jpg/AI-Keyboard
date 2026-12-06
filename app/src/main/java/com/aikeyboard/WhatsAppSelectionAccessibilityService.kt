@@ -370,10 +370,14 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         source.getBoundsInScreen(bounds)
         if (bounds.width() < dp(100) || bounds.top < dp(40)) return
         hidePopUpWord()
-        val overlayHeight = dp(112)
-        val view = PopUpWordView(word).also { popUpWordView = it }
+        // Use a screen-height overlay so the word can travel all the way to the top,
+        // rather than bursting inside the small popup area above the input field.
+        val screenHeight = resources.displayMetrics.heightPixels
+        val startBaseline = (bounds.top - dp(10)).coerceIn(dp(60), screenHeight - dp(40)).toFloat()
+        val targetBaseline = dp(48).toFloat()
+        val view = PopUpWordView(word, startBaseline, targetBaseline).also { popUpWordView = it }
         val params = WindowManager.LayoutParams(
-            bounds.width(), overlayHeight,
+            bounds.width(), screenHeight,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -382,12 +386,12 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         ).also {
             it.gravity = Gravity.TOP or Gravity.LEFT
             it.x = bounds.left
-            it.y = bounds.top - overlayHeight - dp(3)
+            it.y = 0
         }
         try {
             buddyWindowManager.addView(view, params)
             popUpWordAnimator = ValueAnimator.ofFloat(0f, 1.65f).apply {
-                duration = 980L
+                duration = 1450L
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     view.progress = it.animatedValue as Float
@@ -414,8 +418,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         popUpWordView = null
     }
 
-    private inner class PopUpWordView(private val word: String) :
-        View(this@WhatsAppSelectionAccessibilityService) {
+    private inner class PopUpWordView(
+        private val word: String,
+        private val startBaseline: Float,
+        private val targetBaseline: Float
+    ) : View(this@WhatsAppSelectionAccessibilityService) {
         private val colors = intArrayOf(
             Color.rgb(255, 55, 95), Color.rgb(0, 205, 255),
             Color.rgb(190, 105, 255), Color.rgb(255, 175, 35),
@@ -444,7 +451,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             val p = progress.coerceIn(0f, 1.65f)
             val centerX = width / 2f
             val risePhase = (p / 1.0f).coerceIn(0f, 1f)
-            val baseline = height - dp(12) - (dp(78) * risePhase)
+            val baseline = startBaseline + (targetBaseline - startBaseline) * risePhase
             if (p < 1f) {
                 val wordWidth = fill.measureText(word)
                 val x = (centerX - wordWidth / 2f).coerceAtLeast(dp(5).toFloat())
@@ -461,7 +468,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             } else {
                 val burst = ((p - 1f) / 0.65f).coerceIn(0f, 1f)
                 val alpha = (255 * (1f - burst)).toInt()
-                val originY = height - dp(12) - dp(78).toFloat()
+                val originY = targetBaseline
                 for (i in 0 until 24) {
                     val angle = (i * 2.3999632) + (Math.floorMod(word.hashCode(), 19) * 0.11)
                     val distance = dp(8) + dp(48) * burst * (0.45f + (i % 5) * 0.14f)
