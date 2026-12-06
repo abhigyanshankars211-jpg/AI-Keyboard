@@ -6,6 +6,7 @@ import android.provider.MediaStore
 import android.content.ContentValues
 import android.os.Environment
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.widget.Spinner
 import java.io.FileOutputStream
 import com.aikeyboard.PdfToolsActivity
@@ -1456,8 +1457,8 @@ class AIKeyboardService : InputMethodService() {
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
         val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
         if (backendUrl.isBlank() || token.isBlank()) {
-            Toast.makeText(this, "Cloud voice unavailable. Using Android offline voice.", Toast.LENGTH_LONG).show()
-            speakOffline(text, language)
+            Toast.makeText(this, "Cloud voice unavailable. Preparing an offline preview…", Toast.LENGTH_LONG).show()
+            generateOfflineVoicePreview(text, language)
             return
         }
         val loading = ProgressDialog(this).apply {
@@ -1472,8 +1473,8 @@ class AIKeyboardService : InputMethodService() {
             result.onSuccess { voice ->
                 showGeneratedVoice(voice.audioBytes, voice.language)
             }.onFailure { error ->
-                Toast.makeText(this@AIKeyboardService, "Cloud voice unavailable. Using Android offline voice.", Toast.LENGTH_LONG).show()
-                speakOffline(text, language)
+                Toast.makeText(this@AIKeyboardService, "Cloud voice failed. Preparing an offline preview…", Toast.LENGTH_LONG).show()
+                generateOfflineVoicePreview(text, language)
             }
         }
     }
@@ -1491,7 +1492,7 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
             addView(TextView(this@AIKeyboardService).apply {
-                text = "Voice generated successfully · ${language}\\nPreview the audio before sending."
+                text = "Voice generated successfully · ${language}\nPreview the audio before sending."
                 textSize = 14f
                 setTextColor(Color.WHITE)
                 setPadding(0, 0, 0, dp(8))
@@ -1602,6 +1603,56 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
+    private fun generateOfflineVoicePreview(text: String, language: String) {
+        try {
+            val audioDir = File(cacheDir, "audio").apply { mkdirs() }
+            val outputFile = File(audioDir, "gyan_offline_voice_${System.currentTimeMillis()}.wav")
+            nativeTextToSpeech?.stop()
+            nativeTextToSpeech?.shutdown()
+            lateinit var tts: TextToSpeech
+            tts = TextToSpeech(this) { status ->
+                if (status != TextToSpeech.SUCCESS) {
+                    Handler(Looper.getMainLooper()).post { Toast.makeText(this@AIKeyboardService, "Android Text-to-Speech is not available.", Toast.LENGTH_LONG).show() }
+                    return@TextToSpeech
+                }
+                val languageStatus = tts.setLanguage(Locale.forLanguageTag(language))
+                if (languageStatus < TextToSpeech.LANG_AVAILABLE) {
+                    tts.setLanguage(Locale.getDefault())
+                    Handler(Looper.getMainLooper()).post { Toast.makeText(this@AIKeyboardService, "Selected language voice unavailable; using device default.", Toast.LENGTH_LONG).show() }
+                }
+                val utteranceId = "gyan-offline-preview-${System.currentTimeMillis()}"
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        Handler(Looper.getMainLooper()).post {
+                            if (outputFile.exists() && outputFile.length() > 44L) showGeneratedVoice(outputFile.readBytes(), language)
+                            else Toast.makeText(this@AIKeyboardService, "Offline audio could not be created.", Toast.LENGTH_LONG).show()
+                            if (nativeTextToSpeech === tts) nativeTextToSpeech = null
+                            tts.shutdown()
+                        }
+                    }
+                    override fun onError(id: String?) {
+                        Handler(Looper.getMainLooper()).post {
+                            Toast.makeText(this@AIKeyboardService, "Offline audio generation failed.", Toast.LENGTH_LONG).show()
+                            if (nativeTextToSpeech === tts) nativeTextToSpeech = null
+                            tts.shutdown()
+                        }
+                    }
+                })
+                val result = tts.synthesizeToFile(text, android.os.Bundle(), outputFile, utteranceId)
+                if (result != TextToSpeech.SUCCESS) {
+                    Handler(Looper.getMainLooper()).post {
+                        Toast.makeText(this@AIKeyboardService, "Could not start offline audio generation.", Toast.LENGTH_LONG).show()
+                        if (nativeTextToSpeech === tts) nativeTextToSpeech = null
+                        tts.shutdown()
+                    }
+                }
+            }
+            nativeTextToSpeech = tts
+        } catch (_: Exception) {
+            Toast.makeText(this, "Offline audio generation is unavailable.", Toast.LENGTH_LONG).show()
+        }
+    }
     private fun speakOffline(text: String, language: String) {
         try {
             nativeTextToSpeech?.stop()
