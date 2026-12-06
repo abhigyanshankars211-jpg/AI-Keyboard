@@ -370,7 +370,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         source.getBoundsInScreen(bounds)
         if (bounds.width() < dp(100) || bounds.top < dp(40)) return
         hidePopUpWord()
-        val overlayHeight = dp(58)
+        val overlayHeight = dp(112)
         val view = PopUpWordView(word).also { popUpWordView = it }
         val params = WindowManager.LayoutParams(
             bounds.width(), overlayHeight,
@@ -386,9 +386,9 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         }
         try {
             buddyWindowManager.addView(view, params)
-            popUpWordAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 540L
-                interpolator = android.view.animation.OvershootInterpolator(1.25f)
+            popUpWordAnimator = ValueAnimator.ofFloat(0f, 1.65f).apply {
+                duration = 980L
+                interpolator = LinearInterpolator()
                 addUpdateListener {
                     view.progress = it.animatedValue as Float
                     view.invalidate()
@@ -416,16 +416,13 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
     private inner class PopUpWordView(private val word: String) :
         View(this@WhatsAppSelectionAccessibilityService) {
-        private val wordColor = intArrayOf(
-            Color.rgb(255, 55, 95),   // neon pink-red
-            Color.rgb(0, 205, 255),   // electric cyan
-            Color.rgb(190, 105, 255), // violet
-            Color.rgb(255, 175, 35),  // amber
-            Color.rgb(80, 235, 145),  // mint green
-            Color.rgb(255, 105, 205), // hot pink
-            Color.rgb(125, 155, 255), // periwinkle
-            Color.rgb(245, 235, 95)   // lemon
-        )[Math.floorMod(word.hashCode(), 8)]
+        private val colors = intArrayOf(
+            Color.rgb(255, 55, 95), Color.rgb(0, 205, 255),
+            Color.rgb(190, 105, 255), Color.rgb(255, 175, 35),
+            Color.rgb(80, 235, 145), Color.rgb(255, 105, 205),
+            Color.rgb(125, 155, 255), Color.rgb(245, 235, 95)
+        )
+        private val wordColor = colors[Math.floorMod(word.hashCode(), colors.size)]
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = wordColor
             textSize = dp(19).toFloat()
@@ -439,27 +436,47 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             style = Paint.Style.STROKE
             strokeWidth = dp(2).toFloat()
         }
-        private val sparkle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 70) }
+        private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         var progress = 0f
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val p = progress.coerceIn(0f, 1f)
-            val width = fill.measureText(word)
-            val x = ((this.width - width) / 2f).coerceAtLeast(dp(6).toFloat())
-            val baseline = height - dp(7) - (dp(36) * p)
-            val scale = 0.72f + 0.28f * p
-            val alpha = (255 * (1f - p * 0.12f)).toInt()
-            canvas.save()
-            canvas.rotate(-5f * (1f - p), this.width / 2f, baseline)
-            canvas.scale(scale, scale, this.width / 2f, baseline)
-            fill.alpha = alpha
-            outline.alpha = alpha
-            canvas.drawText(word, x, baseline, outline)
-            canvas.drawText(word, x, baseline, fill)
-            sparkle.alpha = (220 * (1f - p)).toInt()
-            canvas.drawCircle(this.width / 2f - dp(22), baseline - dp(12), dp(2).toFloat(), sparkle)
-            canvas.drawCircle(this.width / 2f + dp(24), baseline - dp(20), dp(2).toFloat(), sparkle)
-            canvas.restore()
+            val p = progress.coerceIn(0f, 1.65f)
+            val centerX = width / 2f
+            val risePhase = (p / 1.0f).coerceIn(0f, 1f)
+            val baseline = height - dp(12) - (dp(78) * risePhase)
+            if (p < 1f) {
+                val wordWidth = fill.measureText(word)
+                val x = (centerX - wordWidth / 2f).coerceAtLeast(dp(5).toFloat())
+                val scale = 0.76f + 0.24f * risePhase
+                val alpha = (255 * (1f - risePhase * 0.08f)).toInt()
+                canvas.save()
+                canvas.rotate(-4f * (1f - risePhase), centerX, baseline)
+                canvas.scale(scale, scale, centerX, baseline)
+                fill.alpha = alpha
+                outline.alpha = alpha
+                canvas.drawText(word, x, baseline, outline)
+                canvas.drawText(word, x, baseline, fill)
+                canvas.restore()
+            } else {
+                val burst = ((p - 1f) / 0.65f).coerceIn(0f, 1f)
+                val alpha = (255 * (1f - burst)).toInt()
+                val originY = height - dp(12) - dp(78).toFloat()
+                for (i in 0 until 24) {
+                    val angle = (i * 2.3999632) + (Math.floorMod(word.hashCode(), 19) * 0.11)
+                    val distance = dp(8) + dp(48) * burst * (0.45f + (i % 5) * 0.14f)
+                    val x = centerX + cos(angle).toFloat() * distance
+                    val y = originY + sin(angle).toFloat() * distance - dp(10) * burst
+                    particlePaint.color = colors[(i + Math.floorMod(word.hashCode(), colors.size)) % colors.size]
+                    particlePaint.alpha = alpha
+                    val radius = dp(1.5f + (i % 3) * 0.7f)
+                    if (i % 3 == 0) {
+                        canvas.drawRect(x - radius, y - radius, x + radius, y + radius, particlePaint)
+                    } else {
+                        canvas.drawCircle(x, y, radius, particlePaint)
+                    }
+                }
+            }
         }
     }
 
