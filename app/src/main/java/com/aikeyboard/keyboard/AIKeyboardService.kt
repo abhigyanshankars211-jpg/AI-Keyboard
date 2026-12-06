@@ -70,6 +70,9 @@ class AIKeyboardService : InputMethodService() {
     private var suggestionRequestSequence: Int = 0
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionRequest: Runnable? = null
+    private var pendingGrammarRequest: Runnable? = null
+    private var grammarSuggestionOriginal: String? = null
+    private var grammarRequestSequence: Int = 0
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -92,6 +95,8 @@ class AIKeyboardService : InputMethodService() {
         clipboardListenerRegistered = false
         pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingSuggestionRequest = null
+        pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingGrammarRequest = null
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
@@ -199,8 +204,12 @@ class AIKeyboardService : InputMethodService() {
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 isClickable = true
                 setOnClickListener {
-                    val word = text?.toString().orEmpty()
-                    if (word.isNotBlank()) replaceCurrentWord(word)
+                    val suggestion = text?.toString().orEmpty()
+                    if (suggestion.isNotBlank()) {
+                        val originalSentence = grammarSuggestionOriginal
+                        if (originalSentence != null) replaceGrammarSentence(originalSentence, suggestion)
+                        else replaceCurrentWord(suggestion)
+                    }
                 }
             }
             suggestionViews.add(suggestion)
@@ -317,6 +326,80 @@ class AIKeyboardService : InputMethodService() {
             view.text = options.getOrNull(index).orEmpty()
             view.visibility = if (index < options.size) View.VISIBLE else View.INVISIBLE
         }
+    }
+
+    private fun replaceGrammarSentence(original: String, replacement: String) {
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(original.length, 0)?.toString().orEmpty()
+        if (before != original) {
+            grammarSuggestionOriginal = null
+            updateSuggestions()
+            return
+        }
+        connection.beginBatchEdit()
+        try {
+            connection.deleteSurroundingText(original.length, 0)
+            connection.commitText(replacement.trim(), 1)
+        } finally {
+            connection.endBatchEdit()
+        }
+        grammarSuggestionOriginal = null
+        updateSuggestions()
+    }
+
+    private fun requestGrammarSuggestion() {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("smart_grammar_enabled", false) ||
+            isSensitiveField() || symbols || aiPromptInput != null
+        ) return
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+        if (before.isBlank() || before.lastOrNull() !in listOf('.', '!', '?')) return
+
+        val prefix = before.dropLast(1)
+        val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
+        val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
+        if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
+
+        pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        val sequence = ++grammarRequestSequence
+        val request = Runnable {
+            pendingGrammarRequest = null
+            if (sequence != grammarRequestSequence || isSensitiveField()) return@Runnable
+            val currentBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+            if (currentBefore != before) return@Runnable
+
+            val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            val backendUrl = prefs.getString("backend_url", "").orEmpty()
+            val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
+            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
+
+            serviceScope.launch {
+                try {
+                    val result = OpenAIProvider(backendUrl) { token }.generate(
+                        AIRequest(
+                            prompt = sentence,
+                            instruction = "Check this completed sentence for grammar and spelling. Return ONLY the corrected sentence, preserving its original language (English, Hindi, or Hinglish), meaning, tone, and punctuation. Do not translate, explain, or add quotation marks. If it is already correct, return it unchanged."
+                        )
+                    )
+                    if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
+                    val latestBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+                    if (latestBefore != before) return@launch
+                    if (result is AIResult.Success) {
+                        val corrected = result.text.trim()
+                        if (corrected.isNotBlank() && !corrected.equals(sentence, ignoreCase = false)) {
+                            grammarSuggestionOriginal = sentence
+                            showSuggestionOptions(listOf(corrected))
+                            suggestionViews.firstOrNull()?.textSize = 11f
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Grammar suggestions are optional; never interrupt typing on failure.
+                }
+            }
+        }
+        pendingGrammarRequest = request
+        suggestionHandler.postDelayed(request, 900L)
     }
 
     private fun replaceCurrentWord(replacement: String) {
@@ -1676,6 +1759,7 @@ class AIKeyboardService : InputMethodService() {
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         currentInputConnection?.commitText(value, 1)
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
+        if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
         updateSuggestions()
         if (shifted && !capsLock) {
             shifted = false
