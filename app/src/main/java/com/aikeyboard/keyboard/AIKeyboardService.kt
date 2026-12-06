@@ -282,33 +282,33 @@ class AIKeyboardService : InputMethodService() {
     private fun updateSuggestions() {
         if (!::suggestionContainer.isInitialized) return
 
-        // Cancel stale work so rapid typing does not queue spell-check requests.
+        // Keep the keystroke path lightweight: cancel and schedule only here.
+        // Reading text from InputConnection and running spell-check happen once
+        // after the user pauses, not synchronously for every key press.
         pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingSuggestionRequest = null
         suggestionRequestSequence += 1
         val requestSequence = suggestionRequestSequence
 
-        if (aiPromptInput != null || isSensitiveField() || symbols || currentInputConnection == null) {
+        if (aiPromptInput != null || symbols || currentInputConnection == null) {
             requestedWord = ""
             showSuggestionOptions(emptyList())
             return
         }
 
-        val word = currentWordBeforeCursor()
-        if (word.length < 2) {
-            requestedWord = ""
-            showSuggestionOptions(emptyList())
-            return
-        }
-
-        requestedWord = word
         val request = Runnable {
             pendingSuggestionRequest = null
-            // Do not spend work on a word that changed while waiting.
-            if (requestSequence != suggestionRequestSequence ||
-                word != currentWordBeforeCursor() ||
-                isSensitiveField()
-            ) return@Runnable
+            if (requestSequence != suggestionRequestSequence || isSensitiveField()) return@Runnable
+
+            val word = currentWordBeforeCursor()
+            if (word.length < 2) {
+                requestedWord = ""
+                showSuggestionOptions(emptyList())
+                return@Runnable
+            }
+            // Ignore stale results if the cursor moved or the word changed.
+            if (requestSequence != suggestionRequestSequence) return@Runnable
+            requestedWord = word
 
             ensureSpellCheckerSession()
             try {
@@ -321,7 +321,7 @@ class AIKeyboardService : InputMethodService() {
             }
         }
         pendingSuggestionRequest = request
-        // A short debounce keeps typing responsive while still updating suggestions quickly.
+        // Debounce rapid typing so spell-check work runs only after a short pause.
         suggestionHandler.postDelayed(request, 220L)
     }
 
