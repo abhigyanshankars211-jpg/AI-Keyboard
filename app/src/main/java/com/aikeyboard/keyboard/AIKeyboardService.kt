@@ -257,9 +257,9 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showClipboardHistory() }
+            { showToolsMenu() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -284,7 +284,7 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
+                        else -> "Open tools menu"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -293,7 +293,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams(listOf(1.2f, 1.0f, 0.85f, 0.7f)[index]))
+                addView(actionButton, toolParams(listOf(1.2f, 1.0f, 0.85f, 0.85f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -742,6 +742,28 @@ class AIKeyboardService : InputMethodService() {
         } catch (_: Exception) {
             // Clipboard access can be restricted by the host app or Android version.
         }
+    }
+
+    private fun showToolsMenu() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Tools are disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val tools = arrayOf("Clipboard History")
+        AlertDialog.Builder(this)
+            .setTitle("Tools")
+            .setItems(tools) { _, which ->
+                when (which) {
+                    0 -> showClipboardHistory()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .create()
+            .also { dialog ->
+                attachDialogToKeyboard(dialog)
+                dialog.show()
+                applyDarkDialog(dialog)
+            }
     }
 
     private fun showClipboardHistory() {
