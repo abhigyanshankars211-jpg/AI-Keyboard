@@ -391,7 +391,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         try {
             buddyWindowManager.addView(view, params)
             popUpWordAnimator = ValueAnimator.ofFloat(0f, 1.65f).apply {
-                duration = 1450L
+                duration = 2600L
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     view.progress = it.animatedValue as Float
