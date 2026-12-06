@@ -1345,8 +1345,8 @@ class AIKeyboardService : InputMethodService() {
             editable.replace(minOf(start, end), maxOf(start, end), value)
             val cursor = (minOf(start, end) + value.length).coerceIn(0, editable.length)
             promptEditor.setSelection(cursor)
-            pendingGestureUndo = {
-                val textNow = promptEditor.text ?: return@pendingGestureUndo
+            pendingGestureUndo = undo@{
+                val textNow = promptEditor.text ?: return@undo
                 val endNow = promptEditor.selectionStart.coerceAtLeast(0)
                 val startNow = endNow - value.length
                 if (startNow >= 0 && textNow.substring(startNow, endNow) == value) {
