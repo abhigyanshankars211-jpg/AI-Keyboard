@@ -55,12 +55,9 @@ class AIKeyboardService : InputMethodService() {
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeatTask: Runnable? = null
-    // Letter keys kept so Shift only relabels them instead of rebuilding the keyboard.
     private val letterKeyViews = mutableListOf<TextView>()
-    // Local mirror of the word before the cursor. Avoids an editor IPC on every tap.
     private var beforeCursorWord: String? = null
     private var ignoreExternalSelectionUntil = 0L
-    // Set by commit(); the pressed key copies it so two-thumb taps do not share one undo.
     private var pendingGestureUndo: (() -> Unit)? = null
     private var aiPromptInput: EditText? = null
     private var clipboardListenerRegistered = false
@@ -72,3 +69,51 @@ class AIKeyboardService : InputMethodService() {
     private val keyColor = Color.rgb(51, 56, 69)
     private val specialColor = Color.rgb(66, 71, 105)
     private val labelColor = Color.rgb(239, 241, 250)
+
+    override fun onDestroy() {
+        if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+        clipboardListenerRegistered = false
+        pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingSuggestionRequest = null
+        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
+        pendingAutoSpace = null
+        backspaceRepeatTask?.let { backspaceHandler.removeCallbacks(it) }
+        backspaceRepeatTask = null
+        spellCheckerSession?.close()
+        spellCheckerSession = null
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        if (!isSensitiveField()) {
+            if (!clipboardListenerRegistered) {
+                clipboardManager.addPrimaryClipChangedListener(clipboardListener)
+                clipboardListenerRegistered = true
+            }
+        } else if (clipboardListenerRegistered) {
+            clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+            clipboardListenerRegistered = false
+        }
+        ignoreExternalSelectionUntil = 0L
+        beforeCursorWord = if (isSensitiveField() || currentInputConnection == null) "" else try { currentWordBeforeCursor() } catch (_: Exception) { null }
+        updateSuggestions()
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (android.os.SystemClock.uptimeMillis() < ignoreExternalSelectionUntil) return
+        beforeCursorWord = null
+    }
+
+    override fun onFinishInput() {
+        if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+        clipboardListenerRegistered = false
+        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
+        pendingAutoSpace = null
+        ignoreExternalSelectionUntil = 0L
+        beforeCursorWord = null
+        super.onFinishInput()
+    }
+}
