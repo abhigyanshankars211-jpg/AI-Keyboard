@@ -1,6 +1,7 @@
 package com.aikeyboard.keyboard
 
 import android.app.AlertDialog
+import android.animation.ValueAnimator
 import android.app.ProgressDialog
 import android.content.ClipboardManager
 import android.content.Intent
@@ -58,6 +59,7 @@ class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var symbols = false
     private var symbolsPage = false
+    private var softRainbowColorIndex = 0
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
@@ -1690,6 +1692,29 @@ class AIKeyboardService : InputMethodService() {
         autoSpaceHandler.postDelayed(task, 700L)
     }
 
+    private val softRainbowPalette = intArrayOf(
+        Color.rgb(185, 154, 217),
+        Color.rgb(169, 217, 206),
+        Color.rgb(168, 200, 232),
+        Color.rgb(232, 185, 169),
+        Color.rgb(232, 217, 159),
+        Color.rgb(220, 175, 201)
+    )
+
+    private fun isSoftRainbowEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("soft_rainbow_keys_enabled", false)
+
+    private fun animateKeyBackground(view: View, fromColor: Int, toColor: Int, duration: Long) {
+        ValueAnimator.ofArgb(fromColor, toColor).apply {
+            this.duration = duration
+            addUpdateListener { animator ->
+                (view.background as? GradientDrawable)?.setColor(animator.animatedValue as Int)
+            }
+            start()
+        }
+    }
+
     private fun keyButton(label: String, special: Boolean = false, numberHint: String? = null, action: () -> Unit): TextView = TextView(this).apply {
         text = if (numberHint == null) label else SpannableString(label + numberHint).apply {
             setSpan(RelativeSizeSpan(0.48f), label.length, label.length + numberHint.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -1700,11 +1725,10 @@ class AIKeyboardService : InputMethodService() {
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        val normalBackground = roundedKey(if (special) specialColor else keyColor, 10)
-        val pressedBackground = roundedKey(
-            if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135),
-            10
-        )
+        val normalBackgroundColor = if (special) specialColor else keyColor
+        val pressedBackgroundColor = if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135)
+        val normalBackground = roundedKey(normalBackgroundColor, 10)
+        val pressedBackground = roundedKey(pressedBackgroundColor, 10)
         background = normalBackground
         setPadding(0, 0, 0, 0)
         minHeight = 0
@@ -1716,8 +1740,14 @@ class AIKeyboardService : InputMethodService() {
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.90f).setDuration(35).start()
-                    background = pressedBackground
+                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.94f).setDuration(35).start()
+                    if (isSoftRainbowEnabled()) {
+                        val flashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
+                        softRainbowColorIndex++
+                        animateKeyBackground(view, normalBackgroundColor, flashColor, 45)
+                    } else {
+                        background = pressedBackground
+                    }
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
@@ -1727,7 +1757,11 @@ class AIKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(55).start()
-                    background = normalBackground
+                    if (isSoftRainbowEnabled()) {
+                        animateKeyBackground(view, softRainbowPalette[(softRainbowColorIndex - 1).coerceAtLeast(0) % softRainbowPalette.size], normalBackgroundColor, 190)
+                    } else {
+                        background = normalBackground
+                    }
                     if (label == "⌫") {
                         stopBackspaceRepeat()
                         return@setOnTouchListener true
