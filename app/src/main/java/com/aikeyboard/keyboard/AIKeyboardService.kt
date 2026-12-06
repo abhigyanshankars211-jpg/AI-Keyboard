@@ -1737,6 +1737,14 @@ class AIKeyboardService : InputMethodService() {
             label == "⌫"
         }
         if (label != "⌫") setOnClickListener { action() }
+        // Gboard-style top-row number hints: tap types the letter, long-press types its number.
+        if (numberHint != null) {
+            setOnLongClickListener {
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                commit(numberHint)
+                true
+            }
+        }
     }
 
     private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
