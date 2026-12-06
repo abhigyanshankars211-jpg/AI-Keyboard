@@ -191,6 +191,21 @@ class MainActivity : Activity() {
         }
         typingCard.addView(softRainbowSwitch)
         typingCard.addView(label(
+            "Play a soft piano-like note when you tap alphabet keys. Sound is generated on-device and works offline.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 10))
+        val pianoToneSwitch = Switch(this).apply {
+            text = "Piano Key Tone"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("piano_tone_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("piano_tone_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Piano Tone ON" else "Piano Tone OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(pianoToneSwitch)
+        typingCard.addView(label(
             "When enabled, Gyan AI checks a completed sentence after you type . ! or ?. The sentence is sent to your configured AI service only while this option is ON. Suggestions never replace your text unless you tap them. Disabled in password and other sensitive fields.",
             13f, textMuted, false
         ), marginParams(top = 14, bottom = 10))
