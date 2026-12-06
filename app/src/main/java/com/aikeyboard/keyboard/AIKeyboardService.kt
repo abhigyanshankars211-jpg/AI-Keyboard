@@ -492,6 +492,25 @@ class AIKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
+    // Common Hindi/Hinglish transliterations must never be rewritten by the English spell checker.
+    // This is intentionally conservative: keep the typed word and trailing space intact.
+    private val hinglishWords = setOf(
+        "aap", "ab", "acha", "achha", "agar", "aisa", "aise", "aisi", "aur", "bas",
+        "bata", "batao", "bhi", "bhai", "bilkul", "chaahiye", "chahiye", "chalo",
+        "hai", "hain", "ho", "hona", "hoga", "hogi", "hoon", "hum", "haan", "han",
+        "iss", "iska", "iske", "iski", "itna", "itni", "jab", "jaise", "jaisa",
+        "jana", "jao", "kar", "karo", "karna", "karke", "karta", "karte", "karti",
+        "ka", "kaam", "kaise", "kaha", "kahaan", "ki", "kya", "kyu", "kyun", "ke",
+        "ko", "kuch", "liye", "lekin", "mein", "mai", "mera", "meri", "mere", "mat",
+        "mujhe", "mujh", "nahi", "nahin", "nhi", "naam", "par", "pe", "phir", "raha",
+        "rahe", "rahi", "sahi", "sab", "sabka", "se", "tha", "the", "thi", "to",
+        "tum", "tumhara", "tumhari", "unka", "unke", "unki", "uska", "uske", "uski",
+        "vo", "woh", "ye", "yaha", "yahan", "yaar", "wala", "wali", "wale"
+    )
+
+    private fun isLikelyHinglishWord(word: String): Boolean =
+        word.lowercase(Locale.ROOT) in hinglishWords
+
     private fun requestEnglishAutoCorrection() {
         if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
                 .getBoolean("english_autocorrect_enabled", false) ||
@@ -499,7 +518,7 @@ class AIKeyboardService : InputMethodService() {
         ) return
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
-        if (word.length < 2) return
+        if (word.length < 2 || isLikelyHinglishWord(word)) return
         ensureSpellCheckerSession()
         val sequence = ++spellRequestSequence
         autoCorrectRequestSequence = sequence
