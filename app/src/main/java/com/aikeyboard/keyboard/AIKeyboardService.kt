@@ -1491,9 +1491,10 @@ class AIKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
             addView(TextView(this@AIKeyboardService).apply {
-                text = "Your voice is ready · ${language}"
+                text = "Voice generated successfully · ${language}\\nPreview the audio before sending."
                 textSize = 14f
                 setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(8))
             })
         }
         fun actionButton(title: String, action: () -> Unit): TextView =
@@ -1509,12 +1510,12 @@ class AIKeyboardService : InputMethodService() {
             }
         val playRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(actionButton("▶ Play / Pause") { toggleVoicePlayback(audioFile) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
+            addView(actionButton("▶ Preview audio") { toggleVoicePlayback(audioFile) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
             addView(actionButton("↓ Download") { saveVoiceDownload(audioBytes) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
         }
         val shareRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(actionButton("↗ Share audio") { shareVoiceAudio(audioFile) }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+            addView(actionButton("↗ Send audio") { shareVoiceAudio(audioFile) }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
         }
         controls.addView(playRow)
         controls.addView(shareRow, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
