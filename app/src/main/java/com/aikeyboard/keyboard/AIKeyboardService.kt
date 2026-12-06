@@ -24,6 +24,10 @@ import android.view.MotionEvent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.SuperscriptSpan
 import android.view.textservice.SuggestionsInfo
 import android.view.textservice.SpellCheckerSession
 import android.view.textservice.TextInfo
@@ -53,6 +57,7 @@ import java.util.Locale
 class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var symbols = false
+    private var symbolsPage = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
@@ -1563,7 +1568,11 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
+            if (!symbolsPage) {
+                listOf("1234567890", "@#$_&-+()/", "*\"' :;!?")
+            } else {
+                listOf("1234567890", "`~|•√π÷×¶∆", "£¢€¥^°={}\\\\<>")
+            }
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         }
@@ -1571,42 +1580,74 @@ class AIKeyboardService : InputMethodService() {
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                if (index == 1) {
+                    // Gboard-style home row is slightly inset on both sides.
+                    setPadding(dp(12), 0, dp(12), 0)
+                }
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
-                shifted = !shifted
-                renderKeys()
-            }, keyParams(1.35f))
-            row.forEach { character ->
-                val keyLabel = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
-                line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
+            if (index == 2) {
+                if (!symbols) {
+                    line.addView(keyButton("⬆", special = true) {
+                        shifted = !shifted
+                        renderKeys()
+                    }, keyParams(1.45f))
+                    row.forEach { character ->
+                        val keyLabel = if (shifted) character.uppercaseChar().toString() else character.toString()
+                        line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
+                    }
+                    line.addView(keyButton("⌫", special = true) { deleteBackward() }, keyParams(1.45f))
+                } else {
+                    line.addView(keyButton(if (symbolsPage) "ABC" else "=\\<", special = true) {
+                        if (symbolsPage) {
+                            symbols = false
+                            symbolsPage = false
+                        } else {
+                            symbolsPage = true
+                        }
+                        renderKeys()
+                    }, keyParams(1.45f))
+                    row.forEach { character ->
+                        line.addView(keyButton(character.toString()) { commit(character.toString()) }, keyParams(1f))
+                    }
+                    line.addView(keyButton("⌫", special = true) { deleteBackward() }, keyParams(1.45f))
+                }
+            } else {
+                row.forEachIndexed { keyIndex, character ->
+                    val keyLabel = character.toString()
+                    val numberHint = if (!symbols && index == 0) "1234567890"[keyIndex].toString() else null
+                    line.addView(keyButton(keyLabel, numberHint = numberHint) { commit(keyLabel) }, keyParams(1f))
+                }
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
-                deleteBackward()
-            }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
         }
+
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         bottom.addView(keyButton(if (symbols) "ABC" else "?123", special = true) {
             symbols = !symbols
+            symbolsPage = false
             shifted = false
             renderKeys()
         }, keyParams(1.45f))
-        bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
-        bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
-        bottom.addView(keyButton("") {
-            // Route space to the prompt editor while Ask AI is open.
-            commit(" ")
-        }, keyParams(4.1f))
-        bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
+        bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.8f))
+        if (symbols) {
+            bottom.addView(keyButton(if (symbolsPage) "1/2" else "1/2\n3/4", special = true) {
+                symbolsPage = !symbolsPage
+                renderKeys()
+            }, keyParams(0.9f))
+        } else {
+            bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.9f))
+        }
+        bottom.addView(keyButton("") { commit(" ") }, keyParams(4.4f))
+        bottom.addView(keyButton(".") { commit(".") }, keyParams(0.8f))
         bottom.addView(keyButton("↵", special = true) {
             if (aiPromptInput != null) { commit("\n"); return@keyButton }
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.commitText("\n", 1)
-        }, keyParams(1.3f))
+        }, keyParams(1.45f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
 
@@ -1649,8 +1690,11 @@ class AIKeyboardService : InputMethodService() {
         autoSpaceHandler.postDelayed(task, 700L)
     }
 
-    private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
-        text = label
+    private fun keyButton(label: String, special: Boolean = false, numberHint: String? = null, action: () -> Unit): TextView = TextView(this).apply {
+        text = if (numberHint == null) label else SpannableString(label + numberHint).apply {
+            setSpan(RelativeSizeSpan(0.48f), label.length, label.length + numberHint.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(SuperscriptSpan(), label.length, label.length + numberHint.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         textSize = if (label.length == 1) 21f else 14f
         gravity = Gravity.CENTER
         includeFontPadding = false
@@ -1702,7 +1746,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         // Keep gaps small so each key gets a larger touch target.
-        setMargins(dp(1), dp(2), dp(1), dp(2))
+        setMargins(dp(2), dp(2), dp(2), dp(2))
     }
 
     private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
