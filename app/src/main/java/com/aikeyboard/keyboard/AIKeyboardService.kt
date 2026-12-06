@@ -1,5 +1,15 @@
 package com.aikeyboard.keyboard
 
+import android.content.Intent
+import android.media.MediaPlayer
+import android.provider.MediaStore
+import android.content.ContentValues
+import android.os.Environment
+import android.speech.tts.TextToSpeech
+import android.widget.Spinner
+import java.io.FileOutputStream
+import com.aikeyboard.PdfToolsActivity
+
 import android.app.AlertDialog
 import android.animation.ValueAnimator
 import android.media.SoundPool
