@@ -100,3 +100,5 @@ jobs:
 # CI trigger: build Hinglish spelling-suggestion fix.
 
 # Rebuild after Gyan AI prompt prefill and draft persistence fix.
+
+# Rebuild after restoring the keyboard Tools menu.
