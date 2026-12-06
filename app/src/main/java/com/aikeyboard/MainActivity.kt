@@ -301,7 +301,7 @@ class MainActivity : Activity() {
         val animationCard = card()
         animationCard.addView(sectionTitle("NEW ANIMATIONS"))
         animationCard.addView(label(
-            "Show completed words popping upward above the message box. Independent of the existing Falling Words setting.",
+            "Completed words rise from the bottom toward the top, then burst into colorful sprinkle particles. Turn this animation ON or OFF independently of Falling Words.",
             13f, textMuted, false
         ), marginParams(top = 6, bottom = 10))
         val popUpSwitch = Switch(this).apply {
