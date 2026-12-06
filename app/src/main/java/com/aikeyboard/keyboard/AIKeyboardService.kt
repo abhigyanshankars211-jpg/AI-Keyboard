@@ -1925,14 +1925,14 @@ class AIKeyboardService : InputMethodService() {
         minimumWidth = 0
         isClickable = true
         isFocusable = false
+        var activeFlashColor = normalBackgroundColor
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.94f).setDuration(35).start()
                     if (isSoftRainbowEnabled()) {
-                        val flashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
+                        activeFlashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
                         softRainbowColorIndex++
-                        animateKeyBackground(view, normalBackgroundColor, flashColor, 45)
+                        (view.background as? GradientDrawable)?.setColor(activeFlashColor)
                     } else {
                         background = pressedBackground
                     }
@@ -1944,9 +1944,9 @@ class AIKeyboardService : InputMethodService() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(55).start()
                     if (isSoftRainbowEnabled()) {
-                        animateKeyBackground(view, softRainbowPalette[(softRainbowColorIndex - 1).coerceAtLeast(0) % softRainbowPalette.size], normalBackgroundColor, 190)
+                        // One lightweight return animation per tap; avoid extra scale/alpha animators.
+                        animateKeyBackground(view, activeFlashColor, normalBackgroundColor, 130)
                     } else {
                         background = normalBackground
                     }
