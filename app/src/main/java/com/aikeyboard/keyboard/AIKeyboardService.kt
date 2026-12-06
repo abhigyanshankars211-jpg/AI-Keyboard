@@ -1932,7 +1932,7 @@ class AIKeyboardService : InputMethodService() {
             }
 
             val punctuation = if (symbolsPage) listOf("±", "×", "÷", "=", "_", "\\", "|")
-                else listOf("*", "\\\"", "'", ":", ";", "!", "?")
+                else listOf("*", '"'.toString(), "'", ":", ";", "!", "?")
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
