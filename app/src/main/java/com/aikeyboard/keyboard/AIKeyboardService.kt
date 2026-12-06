@@ -57,6 +57,8 @@ import java.util.Locale
 
 class AIKeyboardService : InputMethodService() {
     private var shifted = false
+    private var capsLock = false
+    private var lastShiftTapAt = 0L
     private var symbols = false
     private var symbolsPage = false
     private var softRainbowColorIndex = 0
@@ -1590,7 +1592,15 @@ class AIKeyboardService : InputMethodService() {
             if (index == 2) {
                 if (!symbols) {
                     line.addView(keyButton("⬆", special = true) {
-                        shifted = !shifted
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastShiftTapAt in 1L..400L) {
+                            capsLock = !capsLock
+                            shifted = capsLock
+                        } else {
+                            shifted = !shifted
+                            if (!shifted) capsLock = false
+                        }
+                        lastShiftTapAt = now
                         renderKeys()
                     }, keyParams(1.45f))
                     row.forEach { character ->
@@ -1615,7 +1625,7 @@ class AIKeyboardService : InputMethodService() {
                 }
             } else {
                 row.forEachIndexed { keyIndex, character ->
-                    val keyLabel = character.toString()
+                    val keyLabel = if (shifted || capsLock) character.uppercaseChar().toString() else character.toString()
                     val numberHint = if (!symbols && index == 0) "1234567890"[keyIndex].toString() else null
                     line.addView(keyButton(keyLabel, numberHint = numberHint) { commit(keyLabel) }, keyParams(1f))
                 }
@@ -1667,7 +1677,7 @@ class AIKeyboardService : InputMethodService() {
         currentInputConnection?.commitText(value, 1)
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         updateSuggestions()
-        if (shifted) {
+        if (shifted && !capsLock) {
             shifted = false
             renderKeys()
         }
