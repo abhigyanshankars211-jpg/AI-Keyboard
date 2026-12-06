@@ -65,6 +65,10 @@ class AIKeyboardService : InputMethodService() {
     private var pendingGrammarRequest: Runnable? = null
     private var grammarSuggestionOriginal: String? = null
     private var grammarRequestSequence: Int = 0
+    // One shared sequence prevents spell-check callbacks from being mistaken for another request type.
+    private var spellRequestSequence: Int = 0
+    private var pendingSuggestionSpellSequence: Int = 0
+    private var pendingSuggestionSpellWord: String = ""
     private var autoCorrectRequestSequence: Int = 0
     private var pendingAutoCorrectWord: String? = null
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
@@ -340,26 +344,27 @@ class AIKeyboardService : InputMethodService() {
                     override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
                         val result = results.firstOrNull() ?: return
                         val sequence = result.sequence
-                        val word = requestedWord
+                        val autoWord = pendingAutoCorrectWord
                         val options = (0 until result.suggestionsCount)
                             .mapNotNull { result.getSuggestionAt(it) }
-                            .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
+                            .filter { it.isNotBlank() }
                             .distinct()
-                            .take(3)
+                            .take(5)
                         suggestionHandler.post {
-                            val autoWord = pendingAutoCorrectWord
                             if (autoWord != null && sequence == autoCorrectRequestSequence) {
                                 pendingAutoCorrectWord = null
                                 applyEnglishAutoCorrection(autoWord, options.firstOrNull())
-                            } else if (sequence == suggestionRequestSequence &&
-                                word.isNotBlank() &&
-                                word == currentWordBeforeCursor()
+                            } else if (sequence == pendingSuggestionSpellSequence &&
+                                pendingSuggestionSpellWord.isNotBlank() &&
+                                pendingSuggestionSpellWord == currentWordBeforeCursor()
                             ) {
+                                val word = pendingSuggestionSpellWord
+                                val suggestionOptions = options.filter { !it.equals(word, ignoreCase = true) }.take(3)
                                 if (getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
                                         .getBoolean("spelling_yellow_highlight_enabled", true)) {
-                                    showSpellingOptions(word, options)
+                                    showSpellingOptions(word, suggestionOptions)
                                 } else {
-                                    showSuggestionOptions(options)
+                                    showSuggestionOptions(suggestionOptions)
                                 }
                             }
                         }
@@ -419,9 +424,12 @@ class AIKeyboardService : InputMethodService() {
             }
             requestedWord = live
             ensureSpellCheckerSession()
+            val spellSequence = ++spellRequestSequence
+            pendingSuggestionSpellSequence = spellSequence
+            pendingSuggestionSpellWord = live
             try {
                 spellCheckerSession?.getSuggestions(
-                    TextInfo(live, 0, requestSequence),
+                    TextInfo(live, 0, spellSequence),
                     3
                 )
             } catch (_: Exception) {
@@ -493,7 +501,8 @@ class AIKeyboardService : InputMethodService() {
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
         if (word.length < 2) return
         ensureSpellCheckerSession()
-        val sequence = ++autoCorrectRequestSequence
+        val sequence = ++spellRequestSequence
+        autoCorrectRequestSequence = sequence
         pendingAutoCorrectWord = word
         try {
             spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
