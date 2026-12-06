@@ -175,6 +175,21 @@ class MainActivity : Activity() {
             }
         }
         typingCard.addView(autoSpaceSwitch)
+        typingCard.addView(label(
+            "Flash each pressed key with a gentle pastel rainbow colour, then smoothly return to the original keyboard colour.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 10))
+        val softRainbowSwitch = Switch(this).apply {
+            text = "Soft Rainbow Key Effect"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("soft_rainbow_keys_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("soft_rainbow_keys_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Soft Rainbow ON" else "Soft Rainbow OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(softRainbowSwitch)
         content.addView(typingCard, marginParams(bottom = 16))
 
         val buddyCard = card()
