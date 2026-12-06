@@ -96,3 +96,5 @@ jobs:
           path: app/keystore/release-keystore.jks
           if-no-files-found: error
           retention-days: 90
+
+# CI trigger: build Hinglish spelling-suggestion fix.
