@@ -302,7 +302,6 @@ class AIKeyboardService : InputMethodService() {
 
         val word = currentWordBeforeCursor()
         if (word.length < 2) {
-            requestedWord = ""
             showSuggestionOptions(emptyList())
             return
         }
