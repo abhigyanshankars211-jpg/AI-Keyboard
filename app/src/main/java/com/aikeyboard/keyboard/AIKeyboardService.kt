@@ -1615,6 +1615,17 @@ class AIKeyboardService : InputMethodService() {
         pendingAutoSpace = null
         val restoreShift = shifted
         val connection = currentInputConnection
+        if (value == " " && connection != null) {
+            // Auto Space may already have inserted the separator after a pause.
+            // Do not turn a normal Space tap into two consecutive spaces.
+            val selectedText = connection.getSelectedText(0)
+            val previousCharacter = connection.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+            if (selectedText.isNullOrEmpty() && previousCharacter.lastOrNull()?.isWhitespace() == true) {
+                pendingGestureUndo = null
+                updateSuggestions()
+                return
+            }
+        }
         if (connection != null) {
             markSelfEdit()
             connection.commitText(value, 1)
@@ -1769,6 +1780,7 @@ class AIKeyboardService : InputMethodService() {
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(labelColor)
+        contentDescription = if (label.isBlank()) "Space" else label
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val normalBackgroundColor = if (special) specialColor else keyColor
         val normalBackground = roundedKey(normalBackgroundColor, 10)
