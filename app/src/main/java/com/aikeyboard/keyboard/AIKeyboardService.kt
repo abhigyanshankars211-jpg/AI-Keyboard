@@ -1,8 +1,10 @@
 package com.aikeyboard.keyboard
 
 import android.app.AlertDialog
+import android.animation.ValueAnimator
 import android.app.ProgressDialog
 import android.content.ClipboardManager
+import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import android.inputmethodservice.InputMethodService
@@ -11,10 +13,22 @@ import android.os.Looper
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.media.MediaPlayer
+import android.provider.MediaStore
+import android.content.ContentValues
+import android.os.Environment
+import android.speech.tts.TextToSpeech
+import android.widget.Spinner
+import java.io.File
+import java.io.FileOutputStream
 import android.view.MotionEvent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.SuperscriptSpan
 import android.view.textservice.SuggestionsInfo
 import android.view.textservice.SpellCheckerSession
 import android.view.textservice.TextInfo
@@ -30,6 +44,7 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.aikeyboard.PdfToolsActivity
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
@@ -42,7 +57,11 @@ import java.util.Locale
 
 class AIKeyboardService : InputMethodService() {
     private var shifted = false
+    private var capsLock = false
+    private var lastShiftTapAt = 0L
     private var symbols = false
+    private var symbolsPage = false
+    private var softRainbowColorIndex = 0
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
@@ -60,6 +79,8 @@ class AIKeyboardService : InputMethodService() {
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var voicePlayer: MediaPlayer? = null
+    private var nativeTextToSpeech: TextToSpeech? = null
 
     private val panelColor = Color.rgb(25, 27, 40)
     private val keyColor = Color.rgb(51, 56, 69)
@@ -74,6 +95,11 @@ class AIKeyboardService : InputMethodService() {
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
+        voicePlayer?.release()
+        voicePlayer = null
+        nativeTextToSpeech?.stop()
+        nativeTextToSpeech?.shutdown()
+        nativeTextToSpeech = null
         super.onDestroy()
     }
 
@@ -116,9 +142,10 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showClipboardHistory() }
+            { showToolsMenu() },
+            { showTextToVoicePrompt() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools", "🔊 Voice")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -143,7 +170,8 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
+                        3 -> "Open tools menu: Clipboard and PDF"
+                        else -> "Open Text to Voice"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -152,7 +180,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams(listOf(1.2f, 1.0f, 0.85f, 0.7f)[index]))
+                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.95f, 0.85f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -400,6 +428,57 @@ class AIKeyboardService : InputMethodService() {
         } catch (_: Exception) {
             // Clipboard access can be restricted by the host app or Android version.
         }
+    }
+
+    private fun showToolsMenu() {
+        val options = listOf(
+            "📋  Clipboard History" to { showClipboardHistory() },
+            "📄  PDF Tools" to {
+                try {
+                    startActivity(Intent(this@AIKeyboardService, PdfToolsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(20, 24, 35))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gyan AI Tools")
+            .setView(content)
+            .setNegativeButton("Close", null)
+            .create()
+        options.forEachIndexed { index, option ->
+            val item = TextView(this).apply {
+                text = option.first
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(16), dp(14), dp(16))
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {
+                    dialog.dismiss()
+                    option.second.invoke()
+                }
+            }
+            content.addView(item, LinearLayout.LayoutParams(-1, dp(56)))
+            if (index != options.lastIndex) {
+                content.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(65, 70, 85))
+                }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.black)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(Color.rgb(130, 180, 255))
     }
 
     private fun showClipboardHistory() {
@@ -925,6 +1004,292 @@ class AIKeyboardService : InputMethodService() {
         )
     }
 
+
+    private fun showTextToVoicePrompt() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Text to Voice is disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
+        val input = EditText(this).apply {
+            aiPromptInput = this
+            setText(selected)
+            setSelection(text.length)
+            hint = "Type or paste text to convert into speech…"
+            minLines = 3
+            maxLines = 7
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isFocusableInTouchMode = true
+        }
+        val language = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@AIKeyboardService,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Hindi", "English", "Hinglish")
+            )
+            setSelection(if (selected.any { it in '\u0900'..'\u097F' }) 0 else 2)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(4))
+            addView(TextView(this@AIKeyboardService).apply {
+                text = "Convert selected or typed text into natural speech. Cloud voice uses your existing NVIDIA key; Android voice is the offline fallback."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+            })
+            addView(input, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(TextView(this@AIKeyboardService).apply {
+                text = "Language"
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, dp(10), 0, dp(2))
+            })
+            addView(language, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gyan AI · Text to Voice")
+            .setView(content)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Offline speak", null)
+            .setPositiveButton("Generate voice", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = input.text?.toString()?.trim().orEmpty()
+                if (text.isBlank()) {
+                    input.error = "Enter text first"
+                    return@setOnClickListener
+                }
+                val locale = when (language.selectedItemPosition) {
+                    0 -> "hi-IN"
+                    1 -> "en-US"
+                    else -> "hi-IN"
+                }
+                dialog.dismiss()
+                generateVoice(text, locale)
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val text = input.text?.toString()?.trim().orEmpty()
+                if (text.isBlank()) {
+                    input.error = "Enter text first"
+                    return@setOnClickListener
+                }
+                val locale = when (language.selectedItemPosition) {
+                    0 -> "hi-IN"
+                    1 -> "en-US"
+                    else -> "hi-IN"
+                }
+                dialog.dismiss()
+                speakOffline(text, locale)
+            }
+        }
+        dialog.setOnDismissListener {
+            if (aiPromptInput === input) aiPromptInput = null
+            updateSuggestions()
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        dialog.window?.apply {
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            // Keep the voice panel in the upper area so it never covers the visible IME.
+            setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            attributes = attributes.apply {
+                y = dp(20)
+                width = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(280))
+            }
+            setSoftInputMode(
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            )
+        }
+        input.requestFocus()
+        input.post {
+            input.requestFocus()
+            val inputMethodManager = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            inputMethodManager.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun generateVoice(text: String, language: String) {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val backendUrl = prefs.getString("backend_url", "").orEmpty()
+        val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
+        if (backendUrl.isBlank() || token.isBlank()) {
+            Toast.makeText(this, "Cloud voice unavailable. Using Android offline voice.", Toast.LENGTH_LONG).show()
+            speakOffline(text, language)
+            return
+        }
+        val loading = ProgressDialog(this).apply {
+            setMessage("Generating natural voice…")
+            setCancelable(false)
+        }
+        attachDialogToKeyboard(loading)
+        loading.show()
+        serviceScope.launch {
+            val result = com.aikeyboard.ai.VoiceGenerationProvider(backendUrl) { token }.generate(text, language)
+            if (loading.isShowing) loading.dismiss()
+            result.onSuccess { voice ->
+                showGeneratedVoice(voice.audioBytes, voice.language)
+            }.onFailure { error ->
+                Toast.makeText(this@AIKeyboardService, "Cloud voice unavailable. Using Android offline voice.", Toast.LENGTH_LONG).show()
+                speakOffline(text, language)
+            }
+        }
+    }
+
+    private fun showGeneratedVoice(audioBytes: ByteArray, language: String) {
+        val audioDir = File(cacheDir, "audio").apply { mkdirs() }
+        val audioFile = File(audioDir, "gyan_voice_${System.currentTimeMillis()}.wav")
+        try {
+            FileOutputStream(audioFile).use { it.write(audioBytes) }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not save generated audio temporarily.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            addView(TextView(this@AIKeyboardService).apply {
+                text = "Your voice is ready · ${language}"
+                textSize = 14f
+                setTextColor(Color.WHITE)
+            })
+        }
+        fun actionButton(title: String, action: () -> Unit): TextView =
+            TextView(this).apply {
+                text = title
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedKey(specialColor, 10)
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+                isClickable = true
+                setOnClickListener { action() }
+            }
+        val playRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(actionButton("▶ Play / Pause") { toggleVoicePlayback(audioFile) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
+            addView(actionButton("↓ Download") { saveVoiceDownload(audioBytes) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
+        }
+        val shareRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(actionButton("↗ Share audio") { shareVoiceAudio(audioFile) }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        }
+        controls.addView(playRow)
+        controls.addView(shareRow, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Text to Voice")
+            .setView(controls)
+            .setNegativeButton("Close", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
+    }
+
+    private fun toggleVoicePlayback(file: File) {
+        try {
+            val current = voicePlayer
+            if (current != null && current.isPlaying) {
+                current.pause()
+                return
+            }
+            if (current != null) {
+                current.start()
+                return
+            }
+            voicePlayer = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener {
+                    it.release()
+                    if (voicePlayer === it) voicePlayer = null
+                }
+                setOnErrorListener { player, _, _ ->
+                    player.release()
+                    if (voicePlayer === player) voicePlayer = null
+                    Toast.makeText(this@AIKeyboardService, "Could not play this audio.", Toast.LENGTH_LONG).show()
+                    true
+                }
+                prepareAsync()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not play this audio.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun saveVoiceDownload(bytes: ByteArray) {
+        try {
+            val name = "GyanAI_${System.currentTimeMillis()}.wav"
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AI Keyboard")
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create download.")
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Could not write audio.")
+                Toast.makeText(this, "Audio saved in Downloads/AI Keyboard.", Toast.LENGTH_LONG).show()
+            } else {
+                val directory = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
+                val file = File(directory, name)
+                FileOutputStream(file).use { it.write(bytes) }
+                Toast.makeText(this, "Audio saved: ${file.absolutePath}", Toast.LENGTH_LONG).show()
+            }
+        } catch (error: Exception) {
+            Toast.makeText(this, error.message ?: "Could not save audio.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun shareVoiceAudio(file: File) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "audio/wav"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Generated voice", uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(android.content.Intent.createChooser(send, "Share generated voice").apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (error: Exception) {
+            Toast.makeText(this, error.message ?: "Could not share audio.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun speakOffline(text: String, language: String) {
+        try {
+            nativeTextToSpeech?.stop()
+            nativeTextToSpeech?.shutdown()
+            nativeTextToSpeech = TextToSpeech(this) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val locale = Locale.forLanguageTag(language)
+                    val availability = nativeTextToSpeech?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                    if (availability >= TextToSpeech.LANG_AVAILABLE) {
+                        nativeTextToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gyan-ai-tts")
+                    } else {
+                        nativeTextToSpeech?.setLanguage(Locale.getDefault())
+                        nativeTextToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gyan-ai-tts")
+                        Handler(Looper.getMainLooper()).post {
+                            Toast.makeText(this@AIKeyboardService, "Selected language voice is unavailable; using the device default voice.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } else {
+                    Handler(Looper.getMainLooper()).post {
+                        Toast.makeText(this@AIKeyboardService, "Android Text-to-Speech is not available on this device.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Android Text-to-Speech is not available.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun generateImage(prompt: String) {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
@@ -1207,7 +1572,11 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
+            if (!symbolsPage) {
+                listOf("1234567890", "@#\$_&-+()/", "*\"' :;!?")
+            } else {
+                listOf("1234567890", "`~|•√π÷×¶∆", "£¢€¥^°={}\\<>")
+            }
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         }
@@ -1215,42 +1584,82 @@ class AIKeyboardService : InputMethodService() {
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                if (index == 1) {
+                    // Gboard-style home row is slightly inset on both sides.
+                    setPadding(dp(12), 0, dp(12), 0)
+                }
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
-                shifted = !shifted
-                renderKeys()
-            }, keyParams(1.35f))
-            row.forEach { character ->
-                val keyLabel = if (shifted && !symbols) character.uppercaseChar().toString() else character.toString()
-                line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
+            if (index == 2) {
+                if (!symbols) {
+                    line.addView(keyButton("⬆", special = true) {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastShiftTapAt in 1L..400L) {
+                            capsLock = !capsLock
+                            shifted = capsLock
+                        } else {
+                            shifted = !shifted
+                            if (!shifted) capsLock = false
+                        }
+                        lastShiftTapAt = now
+                        renderKeys()
+                    }, keyParams(1.45f))
+                    row.forEach { character ->
+                        val keyLabel = if (shifted) character.uppercaseChar().toString() else character.toString()
+                        line.addView(keyButton(keyLabel) { commit(keyLabel) }, keyParams(1f))
+                    }
+                    line.addView(keyButton("⌫", special = true) { deleteBackward() }, keyParams(1.45f))
+                } else {
+                    line.addView(keyButton(if (symbolsPage) "ABC" else "=\\<", special = true) {
+                        if (symbolsPage) {
+                            symbols = false
+                            symbolsPage = false
+                        } else {
+                            symbolsPage = true
+                        }
+                        renderKeys()
+                    }, keyParams(1.45f))
+                    row.forEach { character ->
+                        line.addView(keyButton(character.toString()) { commit(character.toString()) }, keyParams(1f))
+                    }
+                    line.addView(keyButton("⌫", special = true) { deleteBackward() }, keyParams(1.45f))
+                }
+            } else {
+                row.forEachIndexed { keyIndex, character ->
+                    val keyLabel = if (shifted || capsLock) character.uppercaseChar().toString() else character.toString()
+                    val numberHint = if (!symbols && index == 0) "1234567890"[keyIndex].toString() else null
+                    line.addView(keyButton(keyLabel, numberHint = numberHint) { commit(keyLabel) }, keyParams(1f))
+                }
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
-                deleteBackward()
-            }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
         }
+
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         bottom.addView(keyButton(if (symbols) "ABC" else "?123", special = true) {
             symbols = !symbols
+            symbolsPage = false
             shifted = false
             renderKeys()
         }, keyParams(1.45f))
-        bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.78f))
-        bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.95f))
-        bottom.addView(keyButton("") {
-            // Route space to the prompt editor while Ask AI is open.
-            commit(" ")
-        }, keyParams(4.1f))
-        bottom.addView(keyButton(".") { commit(".") }, keyParams(0.78f))
+        bottom.addView(keyButton(",", special = true) { commit(",") }, keyParams(0.8f))
+        if (symbols) {
+            bottom.addView(keyButton(if (symbolsPage) "1/2" else "1/2\n3/4", special = true) {
+                symbolsPage = !symbolsPage
+                renderKeys()
+            }, keyParams(0.9f))
+        } else {
+            bottom.addView(keyButton("☺") { commit("😊") }, keyParams(0.9f))
+        }
+        bottom.addView(keyButton("") { commit(" ") }, keyParams(4.4f))
+        bottom.addView(keyButton(".") { commit(".") }, keyParams(0.8f))
         bottom.addView(keyButton("↵", special = true) {
             if (aiPromptInput != null) { commit("\n"); return@keyButton }
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.commitText("\n", 1)
-        }, keyParams(1.3f))
+        }, keyParams(1.45f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
 
@@ -1268,7 +1677,7 @@ class AIKeyboardService : InputMethodService() {
         currentInputConnection?.commitText(value, 1)
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         updateSuggestions()
-        if (shifted) {
+        if (shifted && !capsLock) {
             shifted = false
             renderKeys()
         }
@@ -1293,18 +1702,43 @@ class AIKeyboardService : InputMethodService() {
         autoSpaceHandler.postDelayed(task, 700L)
     }
 
-    private fun keyButton(label: String, special: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
-        text = label
+    private val softRainbowPalette = intArrayOf(
+        Color.rgb(185, 154, 217),
+        Color.rgb(169, 217, 206),
+        Color.rgb(168, 200, 232),
+        Color.rgb(232, 185, 169),
+        Color.rgb(232, 217, 159),
+        Color.rgb(220, 175, 201)
+    )
+
+    private fun isSoftRainbowEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("soft_rainbow_keys_enabled", false)
+
+    private fun animateKeyBackground(view: View, fromColor: Int, toColor: Int, duration: Long) {
+        ValueAnimator.ofArgb(fromColor, toColor).apply {
+            this.duration = duration
+            addUpdateListener { animator ->
+                (view.background as? GradientDrawable)?.setColor(animator.animatedValue as Int)
+            }
+            start()
+        }
+    }
+
+    private fun keyButton(label: String, special: Boolean = false, numberHint: String? = null, action: () -> Unit): TextView = TextView(this).apply {
+        text = if (numberHint == null) label else SpannableString(label + numberHint).apply {
+            setSpan(RelativeSizeSpan(0.48f), label.length, label.length + numberHint.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(SuperscriptSpan(), label.length, label.length + numberHint.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         textSize = if (label.length == 1) 21f else 14f
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        val normalBackground = roundedKey(if (special) specialColor else keyColor, 10)
-        val pressedBackground = roundedKey(
-            if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135),
-            10
-        )
+        val normalBackgroundColor = if (special) specialColor else keyColor
+        val pressedBackgroundColor = if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135)
+        val normalBackground = roundedKey(normalBackgroundColor, 10)
+        val pressedBackground = roundedKey(pressedBackgroundColor, 10)
         background = normalBackground
         setPadding(0, 0, 0, 0)
         minHeight = 0
@@ -1316,8 +1750,14 @@ class AIKeyboardService : InputMethodService() {
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.90f).setDuration(35).start()
-                    background = pressedBackground
+                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.94f).setDuration(35).start()
+                    if (isSoftRainbowEnabled()) {
+                        val flashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
+                        softRainbowColorIndex++
+                        animateKeyBackground(view, normalBackgroundColor, flashColor, 45)
+                    } else {
+                        background = pressedBackground
+                    }
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
@@ -1327,7 +1767,11 @@ class AIKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(55).start()
-                    background = normalBackground
+                    if (isSoftRainbowEnabled()) {
+                        animateKeyBackground(view, softRainbowPalette[(softRainbowColorIndex - 1).coerceAtLeast(0) % softRainbowPalette.size], normalBackgroundColor, 190)
+                    } else {
+                        background = normalBackground
+                    }
                     if (label == "⌫") {
                         stopBackspaceRepeat()
                         return@setOnTouchListener true
@@ -1337,6 +1781,14 @@ class AIKeyboardService : InputMethodService() {
             label == "⌫"
         }
         if (label != "⌫") setOnClickListener { action() }
+        // Gboard-style top-row number hints: tap types the letter, long-press types its number.
+        if (numberHint != null) {
+            setOnLongClickListener {
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                commit(numberHint)
+                true
+            }
+        }
     }
 
     private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
@@ -1346,7 +1798,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         // Keep gaps small so each key gets a larger touch target.
-        setMargins(dp(1), dp(2), dp(1), dp(2))
+        setMargins(dp(2), dp(2), dp(2), dp(2))
     }
 
     private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
