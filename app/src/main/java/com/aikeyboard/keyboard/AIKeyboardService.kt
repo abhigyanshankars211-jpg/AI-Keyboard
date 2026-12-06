@@ -417,7 +417,7 @@ class AIKeyboardService : InputMethodService() {
                 beforeCursorWord
             } ?: return@Runnable
             beforeCursorWord = live
-            if (live.length < 2) {
+            if (live.length < 2 || isLikelyHinglishWord(live)) {
                 requestedWord = ""
                 showSuggestionOptions(emptyList())
                 return@Runnable
@@ -496,7 +496,7 @@ class AIKeyboardService : InputMethodService() {
     // This is intentionally conservative: keep the typed word and trailing space intact.
     private val hinglishWords = setOf(
         "aap", "ab", "acha", "achha", "agar", "aisa", "aise", "aisi", "aur", "bas",
-        "bata", "batao", "bhi", "bhai", "bilkul", "chaahiye", "chahiye", "chalo",
+        "bata", "batao", "bhi", "bhai", "bilkul", "chaahiye", "chahiye", "chalo", "dekho",
         "hai", "hain", "ho", "hona", "hoga", "hogi", "hoon", "hum", "haan", "han",
         "iss", "iska", "iske", "iski", "itna", "itni", "jab", "jaise", "jaisa",
         "jana", "jao", "kar", "karo", "karna", "karke", "karta", "karte", "karti",
