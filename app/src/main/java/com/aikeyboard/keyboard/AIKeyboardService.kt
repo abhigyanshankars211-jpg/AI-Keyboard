@@ -66,15 +66,15 @@ class AIKeyboardService : InputMethodService() {
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
     private var spellCheckerSession: SpellCheckerSession? = null
-    private var requestedWord: String = ""
     private var suggestionRequestSequence: Int = 0
+    private var spellCheckSequence: Int = 0
+    private val pendingSpellCheckWords = mutableMapOf<Int, String>()
+    private val pendingAutoCorrectSequences = mutableSetOf<Int>()
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionRequest: Runnable? = null
     private var pendingGrammarRequest: Runnable? = null
     private var grammarSuggestionOriginal: String? = null
     private var grammarRequestSequence: Int = 0
-    private var autoCorrectRequestSequence: Int = 0
-    private var pendingAutoCorrectWord: String? = null
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -231,26 +231,26 @@ class AIKeyboardService : InputMethodService() {
         if (spellCheckerSession != null) return
         try {
             val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager ?: return
-            spellCheckerSession = manager.newSpellCheckerSession(
-                null,
-                Locale.getDefault(),
-                object : SpellCheckerSession.SpellCheckerSessionListener {
-                    override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
-                        val result = results.firstOrNull() ?: return
+            val listener = object : SpellCheckerSession.SpellCheckerSessionListener {
+                override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
+                    results.forEach { result ->
                         val sequence = result.sequence
-                        val word = requestedWord
+                        val word = synchronized(pendingSpellCheckWords) {
+                            pendingSpellCheckWords.remove(sequence)
+                        } ?: return@forEach
+                        val isAutoCorrect = synchronized(pendingAutoCorrectSequences) {
+                            pendingAutoCorrectSequences.remove(sequence)
+                        }
                         val options = (0 until result.suggestionsCount)
                             .mapNotNull { result.getSuggestionAt(it) }
                             .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
                             .distinct()
                             .take(3)
+
                         Handler(Looper.getMainLooper()).post {
-                            val autoWord = pendingAutoCorrectWord
-                            if (autoWord != null && sequence == autoCorrectRequestSequence) {
-                                pendingAutoCorrectWord = null
-                                applyEnglishAutoCorrection(autoWord, options.firstOrNull())
+                            if (isAutoCorrect) {
+                                applyEnglishAutoCorrection(word, options.firstOrNull())
                             } else if (sequence == suggestionRequestSequence &&
-                                word.isNotBlank() &&
                                 word == currentWordBeforeCursor()
                             ) {
                                 if (getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
@@ -262,12 +262,19 @@ class AIKeyboardService : InputMethodService() {
                             }
                         }
                     }
+                }
 
-                    override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) {
-                        // Suggestions are requested one word at a time.
-                    }
-                },
-                true
+                override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) {
+                    // Suggestions are requested one word at a time.
+                }
+            }
+
+            // Ask for English explicitly instead of inheriting the phone's default locale
+            // (which may be Hindi on devices configured for Hindi + English typing).
+            spellCheckerSession = manager.newSpellCheckerSession(
+                null, Locale.ENGLISH, listener, true
+            ) ?: manager.newSpellCheckerSession(
+                null, Locale.ENGLISH, listener, false
             )
         } catch (_: Exception) {
             spellCheckerSession = null
@@ -285,11 +292,10 @@ class AIKeyboardService : InputMethodService() {
         // Cancel stale work so rapid typing does not queue spell-check requests.
         pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingSuggestionRequest = null
-        suggestionRequestSequence += 1
-        val requestSequence = suggestionRequestSequence
+        val requestSequence = ++spellCheckSequence
+        suggestionRequestSequence = requestSequence
 
         if (aiPromptInput != null || isSensitiveField() || symbols || currentInputConnection == null) {
-            requestedWord = ""
             showSuggestionOptions(emptyList())
             return
         }
@@ -301,7 +307,6 @@ class AIKeyboardService : InputMethodService() {
             return
         }
 
-        requestedWord = word
         val request = Runnable {
             pendingSuggestionRequest = null
             // Do not spend work on a word that changed while waiting.
@@ -312,11 +317,16 @@ class AIKeyboardService : InputMethodService() {
 
             ensureSpellCheckerSession()
             try {
-                spellCheckerSession?.getSuggestions(
-                    TextInfo(word, 0, requestSequence),
-                    3
-                )
+                synchronized(pendingSpellCheckWords) {
+                    pendingSpellCheckWords[requestSequence] = word
+                }
+                spellCheckerSession?.getSuggestions(TextInfo(word, 0, requestSequence), 3)
+                    ?: run {
+                        synchronized(pendingSpellCheckWords) { pendingSpellCheckWords.remove(requestSequence) }
+                        showSuggestionOptions(emptyList())
+                    }
             } catch (_: Exception) {
+                synchronized(pendingSpellCheckWords) { pendingSpellCheckWords.remove(requestSequence) }
                 showSuggestionOptions(emptyList())
             }
         }
@@ -391,13 +401,18 @@ class AIKeyboardService : InputMethodService() {
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
         if (word.length < 2) return
         ensureSpellCheckerSession()
-        val sequence = ++autoCorrectRequestSequence
-        pendingAutoCorrectWord = word
+        val sequence = ++spellCheckSequence
+        synchronized(pendingSpellCheckWords) { pendingSpellCheckWords[sequence] = word }
+        synchronized(pendingAutoCorrectSequences) { pendingAutoCorrectSequences.add(sequence) }
         try {
             spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 1)
-                ?: run { pendingAutoCorrectWord = null }
+                ?: run {
+                    synchronized(pendingSpellCheckWords) { pendingSpellCheckWords.remove(sequence) }
+                    synchronized(pendingAutoCorrectSequences) { pendingAutoCorrectSequences.remove(sequence) }
+                }
         } catch (_: Exception) {
-            pendingAutoCorrectWord = null
+            synchronized(pendingSpellCheckWords) { pendingSpellCheckWords.remove(sequence) }
+            synchronized(pendingAutoCorrectSequences) { pendingAutoCorrectSequences.remove(sequence) }
         }
     }
 
