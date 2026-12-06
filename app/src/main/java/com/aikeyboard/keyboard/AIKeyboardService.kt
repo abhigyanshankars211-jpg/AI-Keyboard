@@ -64,6 +64,7 @@ class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var softRainbowColorIndex = 0
     private var symbols = false
+    private var symbolsPage = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
@@ -1912,45 +1913,74 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         letterKeyViews.clear()
-        val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
-        } else {
-            listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-        }
-        rows.forEachIndexed { index, row ->
+
+        if (symbols) {
+            val firstPageRows = listOf("1234567890", "@#$%_-+()/")
+            val secondPageRows = listOf("[]{}<>^~\\\\|", "€£¥¢©®™°§¶")
+            val rows = if (symbolsPage) secondPageRows else firstPageRows
+
+            rows.forEach { row ->
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                row.forEach { character ->
+                    val value = character.toString()
+                    line.addView(keyButton(value, fastCommit = true) { commit(value) }, keyParams(1f))
+                }
+                keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
+            }
+
+            val punctuation = if (symbolsPage) listOf("±", "×", "÷", "=", "_", "\\\\", "|")
+                else listOf("*", "\\\"", "'", ":", ";", "!", "?")
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
-                shifted = !shifted
-                applyShiftLabels()
+            line.addView(keyButton("=\\\\<", special = true) {
+                symbolsPage = !symbolsPage
+                renderKeys()
             }, keyParams(1.35f))
-            row.forEach { character ->
-                val base = character.toString()
-                val letter = !symbols && base.length == 1 && base[0].isLetter()
-                val shown = if (letter && shifted) base[0].uppercaseChar().toString() else base
-                val button = keyButton(shown, fastCommit = true) {
-                    val typed = if (letter && shifted) base[0].uppercaseChar().toString() else base
-                    commit(typed)
+            punctuation.forEach { value ->
+                line.addView(keyButton(value, fastCommit = true) { commit(value) }, keyParams(1f))
+            }
+            line.addView(keyButton("⌫", special = true) { deleteBackward() }, keyParams(1.35f))
+            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
+        } else {
+            val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+            rows.forEachIndexed { index, row ->
+                val line = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
                 }
-                if (letter) {
+                if (index == 2) line.addView(keyButton("⬆", special = true) {
+                    shifted = !shifted
+                    applyShiftLabels()
+                }, keyParams(1.35f))
+                row.forEach { character ->
+                    val base = character.toString()
+                    val shown = if (shifted) base.uppercase() else base
+                    val button = keyButton(shown, fastCommit = true) {
+                        commit(if (shifted) base.uppercase() else base)
+                    }
                     button.tag = base
                     letterKeyViews.add(button)
+                    line.addView(button, keyParams(1f))
                 }
-                line.addView(button, keyParams(1f))
+                if (index == 2) line.addView(keyButton("⌫", special = true) {
+                    deleteBackward()
+                }, keyParams(1.35f))
+                keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
-                deleteBackward()
-            }, keyParams(1.35f))
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
         }
+
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         bottom.addView(keyButton(if (symbols) "ABC" else "?123", special = true) {
             symbols = !symbols
+            symbolsPage = false
             shifted = false
             renderKeys()
         }, keyParams(1.45f))
@@ -1962,12 +1992,12 @@ class AIKeyboardService : InputMethodService() {
         }, keyParams(4.1f))
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
-            if (aiPromptInput != null) { commit("\n"); return@keyButton }
+            if (aiPromptInput != null) { commit("\\n"); return@keyButton }
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.let { connection ->
                 markSelfEdit()
-                connection.commitText("\n", 1)
+                connection.commitText("\\n", 1)
                 beforeCursorWord = ""
             }
         }, keyParams(1.3f))
