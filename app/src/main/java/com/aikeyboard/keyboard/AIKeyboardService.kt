@@ -282,33 +282,33 @@ class AIKeyboardService : InputMethodService() {
     private fun updateSuggestions() {
         if (!::suggestionContainer.isInitialized) return
 
-        // Cancel stale work so rapid typing does not queue spell-check requests.
+        // Keep the keystroke path lightweight: cancel and schedule only here.
+        // Reading text from InputConnection and running spell-check happen once
+        // after the user pauses, not synchronously for every key press.
         pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingSuggestionRequest = null
         suggestionRequestSequence += 1
         val requestSequence = suggestionRequestSequence
 
-        if (aiPromptInput != null || isSensitiveField() || symbols || currentInputConnection == null) {
+        if (aiPromptInput != null || symbols || currentInputConnection == null) {
             requestedWord = ""
             showSuggestionOptions(emptyList())
             return
         }
 
-        val word = currentWordBeforeCursor()
-        if (word.length < 2) {
-            requestedWord = ""
-            showSuggestionOptions(emptyList())
-            return
-        }
-
-        requestedWord = word
         val request = Runnable {
             pendingSuggestionRequest = null
-            // Do not spend work on a word that changed while waiting.
-            if (requestSequence != suggestionRequestSequence ||
-                word != currentWordBeforeCursor() ||
-                isSensitiveField()
-            ) return@Runnable
+            if (requestSequence != suggestionRequestSequence || isSensitiveField()) return@Runnable
+
+            val word = currentWordBeforeCursor()
+            if (word.length < 2) {
+                requestedWord = ""
+                showSuggestionOptions(emptyList())
+                return@Runnable
+            }
+            // Ignore stale results if the cursor moved or the word changed.
+            if (requestSequence != suggestionRequestSequence) return@Runnable
+            requestedWord = word
 
             ensureSpellCheckerSession()
             try {
@@ -321,7 +321,7 @@ class AIKeyboardService : InputMethodService() {
             }
         }
         pendingSuggestionRequest = request
-        // A short debounce keeps typing responsive while still updating suggestions quickly.
+        // Debounce rapid typing so spell-check work runs only after a short pause.
         suggestionHandler.postDelayed(request, 220L)
     }
 
@@ -1925,14 +1925,14 @@ class AIKeyboardService : InputMethodService() {
         minimumWidth = 0
         isClickable = true
         isFocusable = false
+        var activeFlashColor = normalBackgroundColor
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.94f).setDuration(35).start()
                     if (isSoftRainbowEnabled()) {
-                        val flashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
+                        activeFlashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
                         softRainbowColorIndex++
-                        animateKeyBackground(view, normalBackgroundColor, flashColor, 45)
+                        (view.background as? GradientDrawable)?.setColor(activeFlashColor)
                     } else {
                         background = pressedBackground
                     }
@@ -1944,9 +1944,9 @@ class AIKeyboardService : InputMethodService() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(55).start()
                     if (isSoftRainbowEnabled()) {
-                        animateKeyBackground(view, softRainbowPalette[(softRainbowColorIndex - 1).coerceAtLeast(0) % softRainbowPalette.size], normalBackgroundColor, 190)
+                        // One lightweight return animation per tap; avoid extra scale/alpha animators.
+                        animateKeyBackground(view, activeFlashColor, normalBackgroundColor, 130)
                     } else {
                         background = normalBackground
                     }
