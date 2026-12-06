@@ -1569,9 +1569,9 @@ class AIKeyboardService : InputMethodService() {
         keysContainer.removeAllViews()
         val rows = if (symbols) {
             if (!symbolsPage) {
-                listOf("1234567890", "@#$_&-+()/", "*\"' :;!?")
+                listOf("1234567890", "@#\$_&-+()/", "*\"' :;!?")
             } else {
-                listOf("1234567890", "`~|•√π÷×¶∆", "£¢€¥^°={}\\\\<>")
+                listOf("1234567890", "`~|•√π÷×¶∆", "£¢€¥^°={}\\<>")
             }
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
