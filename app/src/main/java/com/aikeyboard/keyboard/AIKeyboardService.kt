@@ -1106,31 +1106,14 @@ class AIKeyboardService : InputMethodService() {
     private fun showAiPrompt(defaultInstruction: String = "Explain the selected text clearly in simple language. Define difficult words, explain the meaning and give a short example where useful.") {
         if (isSensitiveField()) { Toast.makeText(this, "AI is disabled in password fields.", Toast.LENGTH_LONG).show(); return }
         val connection = currentInputConnection
+        // Only a live selection made in the current editor may prefill the prompt.
+        // Accessibility-captured messages are reserved for the explicit Smart Reply flow.
         val selected = connection?.getSelectedText(0)?.toString().orEmpty()
-        val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-        val capturedAt = accessPrefs.getLong("captured_at", 0L)
-        val age = System.currentTimeMillis() - capturedAt
-        val captureType = accessPrefs.getString("capture_type", "").orEmpty()
-        // Use exactly the same shared capture source and freshness window as Smart Reply.
-        val capturedMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
-            .takeIf {
-                it.isNotBlank() &&
-                    age in 0L..180_000L &&
-                    captureType in listOf("selection", "long_press")
-            }
-        // Never prefill from the chat composer: it may contain an old pasted message.
-        // Ask AI starts blank unless the host exposes a live selection or a fresh capture.
-        val contextText = selected.ifBlank { capturedMessage.orEmpty() }
         val editorText = selected
-        // Consume the capture on opening so it cannot be reused by the next Ask AI session.
-        if (capturedMessage != null) {
-            accessPrefs.edit()
-                .remove("selected_message")
-                .remove("captured_at")
-                .remove("capture_type")
-                .remove("source_package")
-                .apply()
-        }
+        val draftPrefs = getSharedPreferences("ai_keyboard_prompt", MODE_PRIVATE)
+        val savedDraft = draftPrefs.getString("text_prompt_draft", "").orEmpty()
+        val contextText = if (selected.isNotBlank()) selected else savedDraft
+
         val question = EditText(this).apply {
             aiPromptInput = this
             setText(contextText)
@@ -1139,15 +1122,22 @@ class AIKeyboardService : InputMethodService() {
             minLines = 3; maxLines = 6
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(14), dp(12), dp(14), dp(12))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    draftPrefs.edit().putString("text_prompt_draft", s?.toString().orEmpty()).apply()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
         }
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(TextView(this@AIKeyboardService).apply {
                 text = if (contextText.isNotBlank()) {
-                    "Text loaded. Edit it or add your instruction, then tap Generate."
+                    "Draft loaded. Edit it or add your instruction, then tap Generate."
                 } else {
-                    "No text detected automatically. Use Paste to insert copied text."
+                    "No text loaded. Type a prompt or use Paste."
                 }
                 textSize = 12f
                 setTextColor(Color.LTGRAY)
@@ -1198,6 +1188,7 @@ class AIKeyboardService : InputMethodService() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val prompt = question.text.toString().trim()
                 if (prompt.isBlank()) question.error = "Enter text first" else {
+                    draftPrefs.edit().remove("text_prompt_draft").apply()
                     dialog.dismiss()
                     requestAi(
                         prompt,
