@@ -496,7 +496,7 @@ class AIKeyboardService : InputMethodService() {
         val sequence = ++autoCorrectRequestSequence
         pendingAutoCorrectWord = word
         try {
-            spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence))
+            spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
                 ?: run { pendingAutoCorrectWord = null }
         } catch (_: Exception) {
             pendingAutoCorrectWord = null
@@ -532,7 +532,7 @@ class AIKeyboardService : InputMethodService() {
         val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
         if (before.isBlank() || before.lastOrNull() !in listOf('.', '!', '?')) return
         val prefix = before.dropLast(1)
-        val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\\n'))
+        val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
         val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
