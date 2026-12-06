@@ -1916,7 +1916,7 @@ class AIKeyboardService : InputMethodService() {
 
         if (symbols) {
             val firstPageRows = listOf("1234567890", "@#$%_-+()/")
-            val secondPageRows = listOf("[]{}<>^~\\\\|", "€£¥¢©®™°§¶")
+            val secondPageRows = listOf("[]{}<>^~\\|", "€£¥¢©®™°§¶")
             val rows = if (symbolsPage) secondPageRows else firstPageRows
 
             rows.forEach { row ->
@@ -1931,13 +1931,13 @@ class AIKeyboardService : InputMethodService() {
                 keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
             }
 
-            val punctuation = if (symbolsPage) listOf("±", "×", "÷", "=", "_", "\\\\", "|")
+            val punctuation = if (symbolsPage) listOf("±", "×", "÷", "=", "_", "\\", "|")
                 else listOf("*", "\\\"", "'", ":", ";", "!", "?")
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            line.addView(keyButton("=\\\\<", special = true) {
+            line.addView(keyButton("=\\<", special = true) {
                 symbolsPage = !symbolsPage
                 renderKeys()
             }, keyParams(1.35f))
@@ -1992,12 +1992,12 @@ class AIKeyboardService : InputMethodService() {
         }, keyParams(4.1f))
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
-            if (aiPromptInput != null) { commit("\\n"); return@keyButton }
+            if (aiPromptInput != null) { commit("\n"); return@keyButton }
             val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
             if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
             currentInputConnection?.let { connection ->
                 markSelfEdit()
-                connection.commitText("\\n", 1)
+                connection.commitText("\n", 1)
                 beforeCursorWord = ""
             }
         }, keyParams(1.3f))
