@@ -205,6 +205,43 @@ class MainActivity : Activity() {
             }
         }
         typingCard.addView(grammarSwitch)
+        typingCard.addView(label(
+            "Highlight the incorrect grammar word in red in the keyboard suggestion area. Availability of inline colouring inside other apps depends on the app.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 8))
+        val grammarHighlightSwitch = Switch(this).apply {
+            text = "Grammar Error Highlight (Red)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("grammar_red_highlight_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("grammar_red_highlight_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Grammar Red Highlight ON" else "Grammar Red Highlight OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(grammarHighlightSwitch)
+        val spellingHighlightSwitch = Switch(this).apply {
+            text = "English Spelling Highlight (Yellow)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("spelling_yellow_highlight_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("spelling_yellow_highlight_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Spelling Highlight ON" else "Spelling Highlight OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(spellingHighlightSwitch)
+        val autoCorrectSwitch = Switch(this).apply {
+            text = "English AutoCorrect"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("english_autocorrect_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("english_autocorrect_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "English AutoCorrect ON" else "English AutoCorrect OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(autoCorrectSwitch)
         content.addView(typingCard, marginParams(bottom = 16))
 
         val buddyCard = card()
