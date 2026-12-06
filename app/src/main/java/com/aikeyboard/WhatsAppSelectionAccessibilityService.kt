@@ -469,7 +469,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                     val y = originY + sin(angle).toFloat() * distance - dp(10) * burst
                     particlePaint.color = colors[(i + Math.floorMod(word.hashCode(), colors.size)) % colors.size]
                     particlePaint.alpha = alpha
-                    val radius = dp(1.5f + (i % 3) * 0.7f)
+                    val radius = dp(1 + (i % 2)).toFloat()
                     if (i % 3 == 0) {
                         canvas.drawRect(x - radius, y - radius, x + radius, y + radius, particlePaint)
                     } else {
