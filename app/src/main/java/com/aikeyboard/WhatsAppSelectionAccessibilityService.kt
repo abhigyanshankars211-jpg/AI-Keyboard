@@ -82,10 +82,12 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             isSendButtonEvent(event, source) && isCatSendBurstEnabled() &&
             isBuddyEnabled() && isKeyboardVisible()
         ) celebrateCatSend()
-        // Keep the existing word animations independent from Smart Reply capture.
+        // A right-swipe reply gesture is app-rendered as a quoted preview beside
+        // the active composer. Capture only that bounded preview, never chat history.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             try {
                 if (source != null) {
+                    captureQuotedReplyPreview(event, source)
                     if (!source.isEditable && !source.isPassword && !event.isPassword) {
                         triggerSpecialCelebration(source.text?.toString().orEmpty())
                     }
@@ -97,6 +99,15 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                         animateCompletedWord(event, source)
                     }
                 }
+            } finally {
+                source?.recycle()
+            }
+            return
+        }
+
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            try {
+                if (source != null) captureQuotedReplyPreview(event, source)
             } finally {
                 source?.recycle()
             }
@@ -177,13 +188,15 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * When the changed node is the composer, inspect only its immediately
-     * preceding sibling (the native quoted-reply preview in common layouts).
+     * Locate the quoted-reply preview in the composer container. Only the
+     * nearest few siblings before the editable field are inspected; this avoids
+     * traversing the conversation list or unrelated parts of the app window.
      */
     private fun collectImmediateReplyPreviewSibling(
         editableSource: AccessibilityNodeInfo,
         output: MutableList<String>
     ) {
+        if (!editableSource.isEditable || editableSource.isPassword) return
         val parent = editableSource.parent ?: return
         try {
             var editableIndex = -1
@@ -199,17 +212,54 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 }
             }
             if (editableIndex <= 0) return
-            val preview = parent.getChild(editableIndex - 1) ?: return
-            try {
-                if (!preview.isEditable && !preview.isPassword) {
-                    collectNodeText(preview, output, depth = 0, visited = intArrayOf(0))
+            for (index in (editableIndex - 1) downTo maxOf(0, editableIndex - 3)) {
+                val preview = parent.getChild(index) ?: continue
+                try {
+                    if (preview.isEditable || preview.isPassword) continue
+                    val candidate = mutableListOf<String>()
+                    collectNodeText(preview, candidate, depth = 0, visited = intArrayOf(0))
+                    val meaningful = candidate.map { it.trim() }.filter {
+                        it.length > 1 && !it.equals("reply", true) &&
+                            !it.equals("replying to", true) &&
+                            !it.equals("cancel", true) &&
+                            !it.equals("message", true) &&
+                            !it.equals("type a message", true)
+                    }
+                    if (meaningful.isNotEmpty()) {
+                        output.addAll(meaningful)
+                        return
+                    }
+                } finally {
+                    preview.recycle()
                 }
-            } finally {
-                preview.recycle()
             }
         } finally {
             parent.recycle()
         }
+    }
+
+    private fun captureQuotedReplyPreview(
+        event: AccessibilityEvent,
+        source: AccessibilityNodeInfo
+    ) {
+        if (!source.isEditable || source.isPassword || event.isPassword) return
+        val candidates = mutableListOf<String>()
+        collectImmediateReplyPreviewSibling(source, candidates)
+        val quotedText = candidates.distinct()
+            .filter { it.length > 1 }
+            .maxByOrNull { it.length }
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(5000)
+            .orEmpty()
+        if (quotedText.isBlank()) return
+        getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
+            .edit()
+            .putString("selected_message", quotedText)
+            .putString("capture_type", "quoted_reply")
+            .putLong("captured_at", System.currentTimeMillis())
+            .putString("source_package", event.packageName?.toString().orEmpty())
+            .apply()
     }
 
     /** Bounded traversal of one event node or one reply-preview sibling; never the window root. */
