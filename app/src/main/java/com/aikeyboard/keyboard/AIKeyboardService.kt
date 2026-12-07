@@ -15,6 +15,7 @@ import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.view.MotionEvent
+import android.speech.tts.TextToSpeech
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
@@ -83,6 +84,9 @@ class AIKeyboardService : InputMethodService() {
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var nativeTextToSpeech: TextToSpeech? = null
+    private var nativeTtsReady = false
+    private var pendingKeySpeech: String? = null
     private var pianoSoundPool: SoundPool? = null
     private val pianoSoundIds = mutableMapOf<Int, Int>()
     private val loadedPianoSounds = mutableSetOf<Int>()
@@ -154,6 +158,53 @@ class AIKeyboardService : InputMethodService() {
         BufferedOutputStream(file.outputStream()).use { it.write(header.array()); it.write(audio) }
     }
 
+    private fun initializeKeyPronunciation() {
+        if (nativeTextToSpeech != null) return
+        try {
+            nativeTextToSpeech = TextToSpeech(this) { status ->
+                val tts = nativeTextToSpeech ?: return@TextToSpeech
+                if (status == TextToSpeech.SUCCESS) {
+                    val languageStatus = tts.setLanguage(Locale.US)
+                    nativeTtsReady = languageStatus >= TextToSpeech.LANG_AVAILABLE
+                    if (nativeTtsReady) {
+                        tts.setSpeechRate(1.0f)
+                        pendingKeySpeech?.let { phrase ->
+                            pendingKeySpeech = null
+                            tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation")
+                        }
+                    }
+                } else {
+                    nativeTtsReady = false
+                }
+            }
+        } catch (_: Exception) {
+            nativeTextToSpeech = null
+            nativeTtsReady = false
+        }
+    }
+
+    private fun speakPressedKey(keyLabel: String) {
+        if (isSensitiveField()) return
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val spokenName = when {
+            keyLabel.length == 1 && keyLabel[0].isLetter() &&
+                prefs.getBoolean("key_pronunciation_alphabet_enabled", false) ->
+                keyLabel.uppercase(Locale.US)
+            keyLabel.length == 1 && keyLabel[0].isDigit() &&
+                prefs.getBoolean("key_pronunciation_number_enabled", false) ->
+                arrayOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[keyLabel[0].digitToInt()]
+            else -> null
+        } ?: return
+
+        if (nativeTextToSpeech == null) initializeKeyPronunciation()
+        val tts = nativeTextToSpeech
+        if (tts == null || !nativeTtsReady) {
+            pendingKeySpeech = spokenName
+            return
+        }
+        tts.speak(spokenName, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation")
+    }
+
     private fun playPianoTone(character: Char) {
         if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
                 .getBoolean("piano_tone_enabled", false)) return
@@ -182,6 +233,9 @@ class AIKeyboardService : InputMethodService() {
         pianoSoundPool = null
         pianoSoundIds.clear()
         synchronized(loadedPianoSounds) { loadedPianoSounds.clear() }
+        nativeTextToSpeech?.stop()
+        nativeTextToSpeech?.shutdown()
+        nativeTextToSpeech = null
         super.onDestroy()
     }
 
@@ -1885,6 +1939,7 @@ class AIKeyboardService : InputMethodService() {
                     view.animate().cancel()
                     view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.92f).setDuration(16).start()
                     if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
+                    if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakPressedKey(label)
                     if (isSoftRainbowEnabled()) {
                         activeFlashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
                         softRainbowColorIndex++
