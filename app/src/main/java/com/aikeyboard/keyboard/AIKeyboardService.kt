@@ -835,11 +835,9 @@ class AIKeyboardService : InputMethodService() {
         }.orEmpty()
 
         if (contextText.isBlank()) {
-            Toast.makeText(
-                this,
-                "Select the message text or swipe that message to Reply first, then tap Smart Reply.",
-                Toast.LENGTH_LONG
-            ).show()
+            // No highlighted message. Let the user type or paste one.
+            // Other toolbar actions are not involved.
+            showSmartReplyInputDialog()
             return
         }
 
@@ -856,12 +854,15 @@ class AIKeyboardService : InputMethodService() {
 
     private fun showSmartReplyInputDialog() {
         val input = EditText(this).apply {
+            // Keys type into this box, same as the Gyan AI prompt, until the dialog closes.
+            aiPromptInput = this
             hint = "Paste or type the message you want to reply to"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
             textSize = 16f
             minLines = 2
             maxLines = 5
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val dialog = AlertDialog.Builder(this)
@@ -883,8 +884,14 @@ class AIKeyboardService : InputMethodService() {
                 }
             }
         }
+        dialog.setOnDismissListener { if (aiPromptInput === input) aiPromptInput = null }
         dialog.show()
         applyDarkDialog(dialog)
+        dialog.window?.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+        )
+        input.requestFocus()
     }
 
     private fun generateSmartReplies(contextText: String) {
