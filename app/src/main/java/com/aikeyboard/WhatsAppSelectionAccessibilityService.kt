@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.os.Handler
 import android.os.Looper
 import android.view.animation.LinearInterpolator
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -38,6 +40,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var pendingOutgoingMessage: String = ""
     private var lastCelebrationKey: String = ""
     private var lastCelebrationAt: Long = 0L
+    private var wordVoiceTts: TextToSpeech? = null
+    private var wordVoiceTtsReady = false
+    private var pendingWordVoice: String? = null
+    private var lastWordVoiceTrigger: String = ""
+    private var lastWordVoiceAt: Long = 0L
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
@@ -349,6 +356,49 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
             .getBoolean("word_popup_enabled", false)
 
+    private fun speakCompletedWordOnce(word: String, triggerText: String) {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("word_popup_voice_enabled", false) || word.isBlank()) return
+
+        val now = System.currentTimeMillis()
+        if (triggerText == lastWordVoiceTrigger && now - lastWordVoiceAt < 1800L) return
+        lastWordVoiceTrigger = triggerText
+        lastWordVoiceAt = now
+
+        val existing = wordVoiceTts
+        if (existing != null && wordVoiceTtsReady) {
+            if (prefs.getBoolean("word_popup_voice_enabled", false)) {
+                existing.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word_popup_voice")
+            }
+            return
+        }
+
+        pendingWordVoice = word
+        if (existing == null) {
+            wordVoiceTts = TextToSpeech(this) { status ->
+                val tts = wordVoiceTts
+                if (status == TextToSpeech.SUCCESS && tts != null) {
+                    val languageStatus = tts.setLanguage(Locale.getDefault())
+                    if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
+                        languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
+                    ) {
+                        tts.setLanguage(Locale.US)
+                    }
+                    wordVoiceTtsReady = true
+                    val pending = pendingWordVoice
+                    pendingWordVoice = null
+                    if (pending != null && getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                            .getBoolean("word_popup_voice_enabled", false)
+                    ) {
+                        tts.speak(pending, TextToSpeech.QUEUE_FLUSH, null, "word_popup_voice")
+                    }
+                } else {
+                    pendingWordVoice = null
+                }
+            }
+        }
+    }
+
     private fun animatePopUpCompletedWord(event: AccessibilityEvent, source: AccessibilityNodeInfo) {
         if (!isPopUpWordEnabled() || !isKeyboardVisible() ||
             !source.isEditable || source.isPassword || event.isPassword
@@ -372,6 +422,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         source.getBoundsInScreen(bounds)
         if (bounds.width() < dp(100) || bounds.top < dp(40)) return
 
+        // Read the completed word once, independently of the visual animation toggle.
+        speakCompletedWordOnce(word, text.substring(0, cursor))
         hidePopUpWord()
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
@@ -900,6 +952,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         hidePopUpWord()
         hideFullScreenCelebration()
         catSendAnimator?.cancel()
+        wordVoiceTts?.stop()
+        wordVoiceTts?.shutdown()
+        wordVoiceTts = null
+        wordVoiceTtsReady = false
+        pendingWordVoice = null
         super.onDestroy()
     }
 }
