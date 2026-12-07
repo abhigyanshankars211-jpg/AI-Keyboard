@@ -42,6 +42,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Locale
+import android.speech.tts.TextToSpeech
 import java.io.BufferedOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -86,6 +87,9 @@ class AIKeyboardService : InputMethodService() {
     private var pianoSoundPool: SoundPool? = null
     private val pianoSoundIds = mutableMapOf<Int, Int>()
     private val loadedPianoSounds = mutableSetOf<Int>()
+    private var nativeTextToSpeech: TextToSpeech? = null
+    private var nativeTtsReady = false
+    private var pendingKeySpeech: String? = null
 
     private val panelColor = Color.rgb(25, 27, 40)
     private val keyColor = Color.rgb(51, 56, 69)
@@ -95,6 +99,11 @@ class AIKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         initializePianoSounds()
+        val keyVoicePrefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (keyVoicePrefs.getBoolean("key_pronunciation_alphabet_enabled", false) ||
+            keyVoicePrefs.getBoolean("key_pronunciation_number_enabled", false)) {
+            initializeKeyPronunciation()
+        }
     }
 
     private fun initializePianoSounds() {
@@ -164,6 +173,53 @@ class AIKeyboardService : InputMethodService() {
         if (ready) pool.play(soundId, 0.38f, 0.38f, 1, 0, 1.0f)
     }
 
+    private fun initializeKeyPronunciation() {
+        if (nativeTextToSpeech != null) return
+        try {
+            nativeTextToSpeech = TextToSpeech(this) { status ->
+                val tts = nativeTextToSpeech ?: return@TextToSpeech
+                if (status == TextToSpeech.SUCCESS) {
+                    val languageStatus = tts.setLanguage(Locale.US)
+                    nativeTtsReady = languageStatus >= TextToSpeech.LANG_AVAILABLE
+                    if (nativeTtsReady) {
+                        tts.setSpeechRate(1.0f)
+                        pendingKeySpeech?.let { phrase ->
+                            pendingKeySpeech = null
+                            tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation")
+                        }
+                    }
+                } else {
+                    nativeTtsReady = false
+                }
+            }
+        } catch (_: Exception) {
+            nativeTextToSpeech = null
+            nativeTtsReady = false
+        }
+    }
+
+    private fun speakPressedKey(keyLabel: String) {
+        if (isSensitiveField()) return
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val spokenName = when {
+            keyLabel.length == 1 && keyLabel[0].isLetter() &&
+                prefs.getBoolean("key_pronunciation_alphabet_enabled", false) ->
+                keyLabel.uppercase(Locale.US)
+            keyLabel.length == 1 && keyLabel[0].isDigit() &&
+                prefs.getBoolean("key_pronunciation_number_enabled", false) ->
+                arrayOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[keyLabel[0].digitToInt()]
+            else -> null
+        } ?: return
+
+        if (nativeTextToSpeech == null) initializeKeyPronunciation()
+        val tts = nativeTextToSpeech
+        if (tts == null || !nativeTtsReady) {
+            pendingKeySpeech = spokenName
+            return
+        }
+        tts.speak(spokenName, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation")
+    }
+
     override fun onDestroy() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         clipboardListenerRegistered = false
@@ -182,6 +238,11 @@ class AIKeyboardService : InputMethodService() {
         pianoSoundPool = null
         pianoSoundIds.clear()
         synchronized(loadedPianoSounds) { loadedPianoSounds.clear() }
+        nativeTextToSpeech?.stop()
+        nativeTextToSpeech?.shutdown()
+        nativeTextToSpeech = null
+        nativeTtsReady = false
+        pendingKeySpeech = null
         super.onDestroy()
     }
 
@@ -1801,6 +1862,7 @@ class AIKeyboardService : InputMethodService() {
                     view.animate().cancel()
                     view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.92f).setDuration(16).start()
                     if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
+                    if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakPressedKey(label)
                     if (isSoftRainbowEnabled()) {
                         activeFlashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
                         softRainbowColorIndex++
