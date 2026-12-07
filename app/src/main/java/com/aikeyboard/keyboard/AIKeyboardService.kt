@@ -240,10 +240,7 @@ class AIKeyboardService : InputMethodService() {
     override fun onDestroy() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         clipboardListenerRegistered = false
-        pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
-        pendingSuggestionRequest = null
-        pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
-        pendingGrammarRequest = null
+        cancelPendingEditorWork()
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
@@ -261,6 +258,8 @@ class AIKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        // Invalidate delayed edits and suggestions from the previously focused editor.
+        cancelPendingEditorWork()
         if (!isSensitiveField()) {
             if (!clipboardListenerRegistered) {
                 clipboardManager.addPrimaryClipChangedListener(clipboardListener)
@@ -276,7 +275,23 @@ class AIKeyboardService : InputMethodService() {
     override fun onFinishInput() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         clipboardListenerRegistered = false
+        // Never let a delayed task modify a field after its input session has ended.
+        cancelPendingEditorWork()
         super.onFinishInput()
+    }
+
+    private fun cancelPendingEditorWork() {
+        pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingSuggestionRequest = null
+        pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingGrammarRequest = null
+        suggestionRequestSequence += 1
+        grammarRequestSequence += 1
+        autoCorrectRequestSequence += 1
+        pendingAutoCorrectWord = null
+        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
+        pendingAutoSpace = null
+        stopBackspaceRepeat()
     }
 
     override fun onCreateInputView(): View {
