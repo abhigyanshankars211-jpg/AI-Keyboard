@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.os.Handler
 import android.os.Looper
 import android.view.animation.LinearInterpolator
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -38,6 +40,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var pendingOutgoingMessage: String = ""
     private var lastCelebrationKey: String = ""
     private var lastCelebrationAt: Long = 0L
+    private var wordVoiceTts: TextToSpeech? = null
+    private var wordVoiceTtsReady = false
+    private var pendingWordVoice: String? = null
+    private var lastWordVoiceTrigger: String = ""
+    private var lastWordVoiceAt: Long = 0L
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
@@ -349,6 +356,49 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
             .getBoolean("word_popup_enabled", false)
 
+    private fun speakCompletedWordOnce(word: String, triggerText: String) {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("word_popup_voice_enabled", false) || word.isBlank()) return
+
+        val now = System.currentTimeMillis()
+        if (triggerText == lastWordVoiceTrigger && now - lastWordVoiceAt < 1800L) return
+        lastWordVoiceTrigger = triggerText
+        lastWordVoiceAt = now
+
+        val existing = wordVoiceTts
+        if (existing != null && wordVoiceTtsReady) {
+            if (prefs.getBoolean("word_popup_voice_enabled", false)) {
+                existing.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word_popup_voice")
+            }
+            return
+        }
+
+        pendingWordVoice = word
+        if (existing == null) {
+            wordVoiceTts = TextToSpeech(this) { status ->
+                val tts = wordVoiceTts
+                if (status == TextToSpeech.SUCCESS && tts != null) {
+                    val languageStatus = tts.setLanguage(Locale.getDefault())
+                    if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
+                        languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
+                    ) {
+                        tts.setLanguage(Locale.US)
+                    }
+                    wordVoiceTtsReady = true
+                    val pending = pendingWordVoice
+                    pendingWordVoice = null
+                    if (pending != null && getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                            .getBoolean("word_popup_voice_enabled", false)
+                    ) {
+                        tts.speak(pending, TextToSpeech.QUEUE_FLUSH, null, "word_popup_voice")
+                    }
+                } else {
+                    pendingWordVoice = null
+                }
+            }
+        }
+    }
+
     private fun animatePopUpCompletedWord(event: AccessibilityEvent, source: AccessibilityNodeInfo) {
         if (!isPopUpWordEnabled() || !isKeyboardVisible() ||
             !source.isEditable || source.isPassword || event.isPassword
@@ -361,19 +411,31 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         val cursor = source.textSelectionStart.takeIf { it in 1..text.length }
             ?: (event.fromIndex + event.addedCount).takeIf { it in 1..text.length }
             ?: return
+        // Start only after a completed word (space), never on each keystroke.
         if (!text[cursor - 1].isWhitespace()) return
         val word = text.substring(0, cursor - 1)
             .takeLastWhile { Character.isLetterOrDigit(it) || it == '\'' || it == '’' }
             .take(28)
         if (word.isBlank()) return
+
         val bounds = Rect()
         source.getBoundsInScreen(bounds)
         if (bounds.width() < dp(100) || bounds.top < dp(40)) return
+
+        // Read the completed word once, independently of the visual animation toggle.
+        speakCompletedWordOnce(word, text.substring(0, cursor))
         hidePopUpWord()
-        val overlayHeight = dp(58)
-        val view = PopUpWordView(word).also { popUpWordView = it }
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val view = PopUpWordView(
+            word = word,
+            startX = (bounds.centerX()).coerceIn(dp(40), screenWidth - dp(40)).toFloat(),
+            startY = bounds.top.toFloat(),
+            endY = dp(42).toFloat()
+        ).also { popUpWordView = it }
         val params = WindowManager.LayoutParams(
-            bounds.width(), overlayHeight,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -381,14 +443,16 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             PixelFormat.TRANSLUCENT
         ).also {
             it.gravity = Gravity.TOP or Gravity.LEFT
-            it.x = bounds.left
-            it.y = bounds.top - overlayHeight - dp(3)
+            it.x = 0
+            it.y = 0
         }
         try {
             buddyWindowManager.addView(view, params)
             popUpWordAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 540L
-                interpolator = android.view.animation.OvershootInterpolator(1.25f)
+                // Slowly travel from the typing field all the way to the top,
+                // then burst into a sprinkle of particles.
+                duration = 2800L
+                interpolator = LinearInterpolator()
                 addUpdateListener {
                     view.progress = it.animatedValue as Float
                     view.invalidate()
@@ -414,52 +478,85 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         popUpWordView = null
     }
 
-    private inner class PopUpWordView(private val word: String) :
-        View(this@WhatsAppSelectionAccessibilityService) {
+    private inner class PopUpWordView(
+        private val word: String,
+        private val startX: Float,
+        private val startY: Float,
+        private val endY: Float
+    ) : View(this@WhatsAppSelectionAccessibilityService) {
         private val wordColor = intArrayOf(
-            Color.rgb(255, 55, 95),   // neon pink-red
-            Color.rgb(0, 205, 255),   // electric cyan
-            Color.rgb(190, 105, 255), // violet
-            Color.rgb(255, 175, 35),  // amber
-            Color.rgb(80, 235, 145),  // mint green
-            Color.rgb(255, 105, 205), // hot pink
-            Color.rgb(125, 155, 255), // periwinkle
-            Color.rgb(245, 235, 95)   // lemon
+            Color.rgb(255, 55, 95),
+            Color.rgb(0, 205, 255),
+            Color.rgb(190, 105, 255),
+            Color.rgb(255, 175, 35),
+            Color.rgb(80, 235, 145),
+            Color.rgb(255, 105, 205),
+            Color.rgb(125, 155, 255),
+            Color.rgb(245, 235, 95)
         )[Math.floorMod(word.hashCode(), 8)]
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = wordColor
-            textSize = dp(19).toFloat()
+            textSize = dp(21).toFloat()
             typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
-            setShadowLayer(dp(8).toFloat(), 0f, 0f, wordColor)
+            setShadowLayer(dp(9).toFloat(), 0f, 0f, wordColor)
+            textAlign = Paint.Align.CENTER
         }
         private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(55, 12, 20)
-            textSize = dp(19).toFloat()
+            color = Color.rgb(35, 12, 35)
+            textSize = dp(21).toFloat()
             typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
             style = Paint.Style.STROKE
             strokeWidth = dp(2).toFloat()
+            textAlign = Paint.Align.CENTER
         }
-        private val sparkle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 70) }
+        private val particles = Paint(Paint.ANTI_ALIAS_FLAG)
         var progress = 0f
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val p = progress.coerceIn(0f, 1f)
-            val width = fill.measureText(word)
-            val x = ((this.width - width) / 2f).coerceAtLeast(dp(6).toFloat())
-            val baseline = height - dp(7) - (dp(36) * p)
-            val scale = 0.72f + 0.28f * p
-            val alpha = (255 * (1f - p * 0.12f)).toInt()
-            canvas.save()
-            canvas.rotate(-5f * (1f - p), this.width / 2f, baseline)
-            canvas.scale(scale, scale, this.width / 2f, baseline)
-            fill.alpha = alpha
-            outline.alpha = alpha
-            canvas.drawText(word, x, baseline, outline)
-            canvas.drawText(word, x, baseline, fill)
-            sparkle.alpha = (220 * (1f - p)).toInt()
-            canvas.drawCircle(this.width / 2f - dp(22), baseline - dp(12), dp(2).toFloat(), sparkle)
-            canvas.drawCircle(this.width / 2f + dp(24), baseline - dp(20), dp(2).toFloat(), sparkle)
-            canvas.restore()
+            val travelProgress = (p / 0.82f).coerceIn(0f, 1f)
+            val centerY = startY + (endY - startY) * travelProgress
+            val burstProgress = ((p - 0.82f) / 0.18f).coerceIn(0f, 1f)
+            val wordAlpha = (255f * (1f - burstProgress)).toInt().coerceIn(0, 255)
+
+            if (p < 0.94f) {
+                fill.alpha = wordAlpha
+                outline.alpha = wordAlpha
+                val scale = 0.92f + 0.08f * travelProgress
+                canvas.save()
+                canvas.scale(scale, scale, startX, centerY)
+                canvas.drawText(word, startX, centerY, outline)
+                canvas.drawText(word, startX, centerY, fill)
+                canvas.restore()
+            }
+
+            // At the very top the word bursts into a colorful sprinkle.
+            if (p > 0.82f) {
+                val spread = dp(18).toFloat() + dp(105).toFloat() * burstProgress
+                val fade = (255f * (1f - burstProgress)).toInt().coerceIn(0, 255)
+                for (i in 0 until 36) {
+                    val angle = (i * 2.39996f)
+                    val distance = spread * (0.25f + (i % 7) / 8f)
+                    val x = startX + kotlin.math.cos(angle) * distance
+                    val y = endY + kotlin.math.sin(angle) * distance * 0.62f
+                    particles.color = when (i % 6) {
+                        0 -> Color.rgb(255, 65, 110)
+                        1 -> Color.rgb(0, 210, 255)
+                        2 -> Color.rgb(190, 105, 255)
+                        3 -> Color.rgb(255, 190, 45)
+                        4 -> Color.rgb(80, 235, 145)
+                        else -> Color.WHITE
+                    }
+                    particles.alpha = fade
+                    val radius = dp(2 + (i % 3)).toFloat() * (1f - burstProgress * 0.25f)
+                    canvas.drawCircle(x, y, radius, particles)
+                    if (i % 3 == 0) {
+                        canvas.drawLine(x - dp(4), y, x + dp(4), y, particles)
+                        canvas.drawLine(x, y - dp(4), x, y + dp(4), particles)
+                    }
+                }
+            }
         }
     }
 
@@ -855,6 +952,11 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         hidePopUpWord()
         hideFullScreenCelebration()
         catSendAnimator?.cancel()
+        wordVoiceTts?.stop()
+        wordVoiceTts?.shutdown()
+        wordVoiceTts = null
+        wordVoiceTtsReady = false
+        pendingWordVoice = null
         super.onDestroy()
     }
 }

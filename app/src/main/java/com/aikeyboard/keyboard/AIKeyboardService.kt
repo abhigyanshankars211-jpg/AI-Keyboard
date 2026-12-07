@@ -14,6 +14,14 @@ import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.media.MediaPlayer
+import android.media.SoundPool
+import android.media.AudioAttributes
+import java.io.BufferedOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.exp
 import android.provider.MediaStore
 import android.content.ContentValues
 import android.os.Environment
@@ -86,11 +94,148 @@ class AIKeyboardService : InputMethodService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var voicePlayer: MediaPlayer? = null
     private var nativeTextToSpeech: TextToSpeech? = null
+    private var nativeTtsReady = false
+    private var pendingKeySpeech: String? = null
+    private var pianoSoundPool: SoundPool? = null
+    private val pianoSoundIds = mutableMapOf<Int, Int>()
+    private val loadedPianoSounds = mutableSetOf<Int>()
 
     private val panelColor = Color.rgb(25, 27, 40)
     private val keyColor = Color.rgb(51, 56, 69)
     private val specialColor = Color.rgb(66, 71, 105)
     private val labelColor = Color.rgb(239, 241, 250)
+
+    override fun onCreate() {
+        super.onCreate()
+        initializePianoSounds()
+        val keyVoicePrefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (keyVoicePrefs.getBoolean("key_pronunciation_alphabet_enabled", false) ||
+            keyVoicePrefs.getBoolean("key_pronunciation_number_enabled", false)) {
+            initializeKeyPronunciation()
+        }
+    }
+
+    private fun initializePianoSounds() {
+        try {
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder()
+                .setMaxStreams(5)
+                .setAudioAttributes(audioAttributes)
+                .build()
+            pianoSoundPool = pool
+            pool.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0) synchronized(loadedPianoSounds) { loadedPianoSounds.add(sampleId) }
+            }
+            // Seven short, locally generated plucked-string piano-like notes.
+            // Files are tiny, generated once per service lifetime and never require network access.
+            val frequencies = doubleArrayOf(261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88)
+            frequencies.forEachIndexed { index, frequency ->
+                val file = File(cacheDir, "piano_key_note_$index.wav")
+                if (!file.exists() || file.length() < 44L) writePianoSample(file, frequency)
+                pianoSoundIds[index] = pool.load(file.absolutePath, 1)
+            }
+        } catch (_: Exception) {
+            pianoSoundPool?.release()
+            pianoSoundPool = null
+            pianoSoundIds.clear()
+        }
+    }
+
+    private fun writePianoSample(file: File, frequency: Double) {
+        val sampleRate = 22050
+        val frameCount = (sampleRate * 0.24).toInt()
+        val pcm = ByteBuffer.allocate(frameCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until frameCount) {
+            val t = i.toDouble() / sampleRate
+            val attack = (i.toDouble() / (sampleRate * 0.006)).coerceIn(0.0, 1.0)
+            val decay = exp(-t * 10.5)
+            val tone = sin(2.0 * PI * frequency * t) * 0.68 +
+                sin(2.0 * PI * frequency * 2.01 * t) * 0.22 +
+                sin(2.0 * PI * frequency * 3.97 * t) * 0.10
+            val sample = (tone * decay * attack * 0.52 * Short.MAX_VALUE)
+                .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            pcm.putShort(sample.toShort())
+        }
+        val audio = pcm.array()
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray(Charsets.US_ASCII))
+        header.putInt(36 + audio.size)
+        header.put("WAVE".toByteArray(Charsets.US_ASCII))
+        header.put("fmt ".toByteArray(Charsets.US_ASCII))
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
+        header.putInt(sampleRate)
+        header.putInt(sampleRate * 2)
+        header.putShort(2)
+        header.putShort(16)
+        header.put("data".toByteArray(Charsets.US_ASCII))
+        header.putInt(audio.size)
+        BufferedOutputStream(file.outputStream()).use {
+            it.write(header.array())
+            it.write(audio)
+        }
+    }
+
+    private fun playPianoTone(character: Char) {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("piano_tone_enabled", false)) return
+        val index = ((character.lowercaseChar() - 'a').coerceAtLeast(0)) % 7
+        val soundId = pianoSoundIds[index] ?: return
+        val pool = pianoSoundPool ?: return
+        val ready = synchronized(loadedPianoSounds) { loadedPianoSounds.contains(soundId) }
+        if (ready) pool.play(soundId, 0.38f, 0.38f, 1, 0, 1.0f)
+    }
+
+    private fun initializeKeyPronunciation() {
+        if (nativeTextToSpeech != null) return
+        try {
+            nativeTextToSpeech = TextToSpeech(this) { status ->
+                val tts = nativeTextToSpeech ?: return@TextToSpeech
+                if (status == TextToSpeech.SUCCESS) {
+                    val languageStatus = tts.setLanguage(Locale.US)
+                    nativeTtsReady = languageStatus >= TextToSpeech.LANG_AVAILABLE
+                    if (nativeTtsReady) {
+                        tts.setSpeechRate(1.0f)
+                        pendingKeySpeech?.let { phrase ->
+                            pendingKeySpeech = null
+                            tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation")
+                        }
+                    }
+                } else {
+                    nativeTtsReady = false
+                }
+            }
+        } catch (_: Exception) {
+            nativeTextToSpeech = null
+            nativeTtsReady = false
+        }
+    }
+
+    private fun speakPressedKey(keyLabel: String) {
+        if (isSensitiveField()) return
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val spokenName = when {
+            keyLabel.length == 1 && keyLabel[0].isLetter() &&
+                prefs.getBoolean("key_pronunciation_alphabet_enabled", false) ->
+                keyLabel.uppercase(Locale.US)
+            keyLabel.length == 1 && keyLabel[0].isDigit() &&
+                prefs.getBoolean("key_pronunciation_number_enabled", false) ->
+                arrayOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[keyLabel[0].digitToInt()]
+            else -> null
+        } ?: return
+
+        if (nativeTextToSpeech == null) initializeKeyPronunciation()
+        val tts = nativeTextToSpeech
+        if (tts == null || !nativeTtsReady) {
+            pendingKeySpeech = spokenName
+            return
+        }
+        tts.speak(spokenName, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation")
+    }
 
     override fun onDestroy() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
@@ -104,6 +249,10 @@ class AIKeyboardService : InputMethodService() {
         serviceScope.cancel()
         voicePlayer?.release()
         voicePlayer = null
+        pianoSoundPool?.release()
+        pianoSoundPool = null
+        pianoSoundIds.clear()
+        synchronized(loadedPianoSounds) { loadedPianoSounds.clear() }
         nativeTextToSpeech?.stop()
         nativeTextToSpeech?.shutdown()
         nativeTextToSpeech = null
@@ -149,10 +298,9 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showToolsMenu() },
-            { showTextToVoicePrompt() }
+            { showToolsMenu() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools", "🔊 Voice")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -177,8 +325,8 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        3 -> "Open tools menu: Clipboard and PDF"
-                        else -> "Open Text to Voice"
+                        3 -> "Open tools menu: Clipboard, PDF, Image Compress and Voice Generate"
+                        else -> ""
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -187,7 +335,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.95f, 0.85f)[index]))
+                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 1.0f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -607,6 +755,10 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun showToolsMenu() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Tools are disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
         val options = listOf(
             "📋  Clipboard History" to { showClipboardHistory() },
             "📄  PDF Tools" to {
@@ -616,7 +768,16 @@ class AIKeyboardService : InputMethodService() {
                 } catch (_: Exception) {
                     Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
                 }
-            }
+            },
+            "🖼️  Image Compress" to {
+                try {
+                    startActivity(Intent(this@AIKeyboardService, com.aikeyboard.ImageCompressActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open Image Compress.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            "🔊  Voice Generate" to { showTextToVoicePrompt() }
         )
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1928,6 +2089,8 @@ class AIKeyboardService : InputMethodService() {
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
+                    if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakPressedKey(label)
                     view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.94f).setDuration(35).start()
                     if (isSoftRainbowEnabled()) {
                         val flashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
@@ -1963,6 +2126,7 @@ class AIKeyboardService : InputMethodService() {
         if (numberHint != null) {
             setOnLongClickListener {
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                speakPressedKey(numberHint)
                 commit(numberHint)
                 true
             }

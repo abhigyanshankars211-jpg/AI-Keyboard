@@ -3,4 +3,5 @@
     <cache-path name="generated_images" path="images/" />
     <cache-path name="generated_audio" path="audio/" />
     <cache-path name="pdf_exports" path="pdf/" />
+    <cache-path name="compressed_images" path="compressed_images/" />
 </paths>
