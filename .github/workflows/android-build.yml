@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation" ]
+    branches: [ "fix/universal-smart-reply-context", "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -98,3 +98,9 @@ jobs:
           retention-days: 90
 
 # Trigger a fresh Android build for the restored keyboard feature integration.
+
+# Run Android CI for WhatsApp selected-message Smart Reply fix.
+
+# Trigger Android CI for universal Smart Reply context support.
+
+# Rebuild after Smart Reply capture-type gate fix.
