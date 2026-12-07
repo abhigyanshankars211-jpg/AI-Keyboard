@@ -1,6 +1,9 @@
 package com.aikeyboard.keyboard
 
 import android.app.AlertDialog
+import android.animation.ValueAnimator
+import android.media.SoundPool
+import android.media.AudioAttributes
 import android.app.ProgressDialog
 import android.content.ClipboardManager
 import org.json.JSONArray
@@ -39,9 +42,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.io.BufferedOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.exp
+import java.io.File
 
 class AIKeyboardService : InputMethodService() {
     private var shifted = false
+    private var softRainbowColorIndex = 0
     private var symbols = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
@@ -51,6 +62,11 @@ class AIKeyboardService : InputMethodService() {
     private var suggestionRequestSequence: Int = 0
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionRequest: Runnable? = null
+    private var pendingGrammarRequest: Runnable? = null
+    private var grammarSuggestionOriginal: String? = null
+    private var grammarRequestSequence: Int = 0
+    private var autoCorrectRequestSequence: Int = 0
+    private var pendingAutoCorrectWord: String? = null
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -67,17 +83,94 @@ class AIKeyboardService : InputMethodService() {
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var pianoSoundPool: SoundPool? = null
+    private val pianoSoundIds = mutableMapOf<Int, Int>()
+    private val loadedPianoSounds = mutableSetOf<Int>()
 
     private val panelColor = Color.rgb(25, 27, 40)
     private val keyColor = Color.rgb(51, 56, 69)
     private val specialColor = Color.rgb(66, 71, 105)
     private val labelColor = Color.rgb(239, 241, 250)
 
+    override fun onCreate() {
+        super.onCreate()
+        initializePianoSounds()
+    }
+
+    private fun initializePianoSounds() {
+        try {
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(audioAttributes).build()
+            pianoSoundPool = pool
+            pool.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0) synchronized(loadedPianoSounds) { loadedPianoSounds.add(sampleId) }
+            }
+            val frequencies = doubleArrayOf(261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88)
+            frequencies.forEachIndexed { index, frequency ->
+                val file = File(cacheDir, "piano_key_note_$index.wav")
+                if (!file.exists() || file.length() < 44L) writePianoSample(file, frequency)
+                pianoSoundIds[index] = pool.load(file.absolutePath, 1)
+            }
+        } catch (_: Exception) {
+            pianoSoundPool?.release()
+            pianoSoundPool = null
+            pianoSoundIds.clear()
+        }
+    }
+
+    private fun writePianoSample(file: File, frequency: Double) {
+        val sampleRate = 22050
+        val frameCount = (sampleRate * 0.24).toInt()
+        val pcm = ByteBuffer.allocate(frameCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until frameCount) {
+            val t = i.toDouble() / sampleRate
+            val attack = (i.toDouble() / (sampleRate * 0.006)).coerceIn(0.0, 1.0)
+            val decay = exp(-t * 10.5)
+            val tone = sin(2.0 * PI * frequency * t) * 0.68 +
+                sin(2.0 * PI * frequency * 2.01 * t) * 0.22 +
+                sin(2.0 * PI * frequency * 3.97 * t) * 0.10
+            val sample = (tone * decay * attack * 0.52 * Short.MAX_VALUE)
+                .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            pcm.putShort(sample.toShort())
+        }
+        val audio = pcm.array()
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray(Charsets.US_ASCII))
+        header.putInt(36 + audio.size)
+        header.put("WAVE".toByteArray(Charsets.US_ASCII))
+        header.put("fmt ".toByteArray(Charsets.US_ASCII))
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
+        header.putInt(sampleRate)
+        header.putInt(sampleRate * 2)
+        header.putShort(2)
+        header.putShort(16)
+        header.put("data".toByteArray(Charsets.US_ASCII))
+        header.putInt(audio.size)
+        BufferedOutputStream(file.outputStream()).use { it.write(header.array()); it.write(audio) }
+    }
+
+    private fun playPianoTone(character: Char) {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("piano_tone_enabled", false)) return
+        val index = ((character.lowercaseChar() - 'a').coerceAtLeast(0)) % 7
+        val soundId = pianoSoundIds[index] ?: return
+        val pool = pianoSoundPool ?: return
+        val ready = synchronized(loadedPianoSounds) { loadedPianoSounds.contains(soundId) }
+        if (ready) pool.play(soundId, 0.38f, 0.38f, 1, 0, 1.0f)
+    }
+
     override fun onDestroy() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         clipboardListenerRegistered = false
         pendingSuggestionRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingSuggestionRequest = null
+        pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingGrammarRequest = null
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         pendingAutoSpace = null
         backspaceRepeatTask?.let { backspaceHandler.removeCallbacks(it) }
@@ -85,6 +178,10 @@ class AIKeyboardService : InputMethodService() {
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
+        pianoSoundPool?.release()
+        pianoSoundPool = null
+        pianoSoundIds.clear()
+        synchronized(loadedPianoSounds) { loadedPianoSounds.clear() }
         super.onDestroy()
     }
 
@@ -212,7 +309,11 @@ class AIKeyboardService : InputMethodService() {
                 isClickable = true
                 setOnClickListener {
                     val word = text?.toString().orEmpty()
-                    if (word.isNotBlank()) replaceCurrentWord(word)
+                    if (word.isNotBlank()) {
+                        val originalSentence = grammarSuggestionOriginal
+                        if (originalSentence != null) replaceGrammarSentence(originalSentence, word)
+                        else replaceCurrentWord(word)
+                    }
                 }
             }
             suggestionViews.add(suggestion)
@@ -246,11 +347,20 @@ class AIKeyboardService : InputMethodService() {
                             .distinct()
                             .take(3)
                         suggestionHandler.post {
-                            if (sequence == suggestionRequestSequence &&
+                            val autoWord = pendingAutoCorrectWord
+                            if (autoWord != null && sequence == autoCorrectRequestSequence) {
+                                pendingAutoCorrectWord = null
+                                applyEnglishAutoCorrection(autoWord, options.firstOrNull())
+                            } else if (sequence == suggestionRequestSequence &&
                                 word.isNotBlank() &&
                                 word == currentWordBeforeCursor()
                             ) {
-                                showSuggestionOptions(options)
+                                if (getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                                        .getBoolean("spelling_yellow_highlight_enabled", true)) {
+                                    showSpellingOptions(word, options)
+                                } else {
+                                    showSuggestionOptions(options)
+                                }
                             }
                         }
                     }
@@ -337,6 +447,151 @@ class AIKeyboardService : InputMethodService() {
             view.text = options.getOrNull(index).orEmpty()
             view.visibility = if (index < options.size) View.VISIBLE else View.INVISIBLE
         }
+    }
+
+    private fun showSpellingOptions(word: String, options: List<String>) {
+        if (!::suggestionContainer.isInitialized) return
+        suggestionContainer.visibility = View.VISIBLE
+        suggestionViews.forEach { it.textSize = 14f; it.setTextColor(labelColor); it.isEnabled = true }
+        val marker = suggestionViews[0]
+        marker.text = word
+        marker.setTextColor(Color.rgb(255, 205, 70))
+        marker.isEnabled = false
+        for (index in 1..2) {
+            val option = options.getOrNull(index - 1)
+            suggestionViews[index].text = option.orEmpty()
+            suggestionViews[index].visibility = if (option != null) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun applyEnglishAutoCorrection(word: String, correction: String?) {
+        if (correction.isNullOrBlank() ||
+            !getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("english_autocorrect_enabled", false) ||
+            isSensitiveField()
+        ) return
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(word.length + 1, 0)?.toString().orEmpty()
+        if (before != "$word ") return
+        connection.beginBatchEdit()
+        try {
+            markSelfEdit()
+            connection.deleteSurroundingText(word.length + 1, 0)
+            connection.commitText("$correction ", 1)
+        } finally {
+            connection.endBatchEdit()
+        }
+        updateSuggestions()
+    }
+
+    private fun requestEnglishAutoCorrection() {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("english_autocorrect_enabled", false) ||
+            isSensitiveField() || symbols || aiPromptInput != null
+        ) return
+        val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
+        val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
+        if (word.length < 2) return
+        ensureSpellCheckerSession()
+        val sequence = ++autoCorrectRequestSequence
+        pendingAutoCorrectWord = word
+        try {
+            spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
+                ?: run { pendingAutoCorrectWord = null }
+        } catch (_: Exception) {
+            pendingAutoCorrectWord = null
+        }
+    }
+
+    private fun replaceGrammarSentence(original: String, replacement: String) {
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(original.length, 0)?.toString().orEmpty()
+        if (before != original) {
+            grammarSuggestionOriginal = null
+            updateSuggestions()
+            return
+        }
+        connection.beginBatchEdit()
+        try {
+            markSelfEdit()
+            connection.deleteSurroundingText(original.length, 0)
+            connection.commitText(replacement.trim(), 1)
+        } finally {
+            connection.endBatchEdit()
+        }
+        grammarSuggestionOriginal = null
+        updateSuggestions()
+    }
+
+    private fun requestGrammarSuggestion() {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("smart_grammar_enabled", false) ||
+            isSensitiveField() || symbols || aiPromptInput != null
+        ) return
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+        if (before.isBlank() || before.lastOrNull() !in listOf('.', '!', '?')) return
+        val prefix = before.dropLast(1)
+        val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
+        val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
+        if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
+        pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        val sequence = ++grammarRequestSequence
+        val request = Runnable {
+            pendingGrammarRequest = null
+            if (sequence != grammarRequestSequence || isSensitiveField()) return@Runnable
+            val currentBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+            if (currentBefore != before) return@Runnable
+            val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            val backendUrl = prefs.getString("backend_url", "").orEmpty()
+            val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
+            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
+            serviceScope.launch {
+                try {
+                    val result = OpenAIProvider(backendUrl) { token }.generate(
+                        AIRequest(
+                            prompt = sentence,
+                            instruction = "Check this completed sentence for grammar and spelling. Return ONLY the corrected sentence, preserving its original language (English, Hindi, or Hinglish), meaning, tone, and punctuation. Do not translate, explain, or add quotation marks. If it is already correct, return it unchanged."
+                        )
+                    )
+                    if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
+                    val latestBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
+                    if (latestBefore != before) return@launch
+                    if (result is AIResult.Success) {
+                        val corrected = result.text.trim()
+                        if (corrected.isNotBlank() && corrected != sentence) {
+                            grammarSuggestionOriginal = sentence
+                            val redHighlight = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                                .getBoolean("grammar_red_highlight_enabled", true)
+                            val originalWords = sentence.split(Regex("\\s+"))
+                            val correctedWords = corrected.split(Regex("\\s+"))
+                            val wrongWord = originalWords.zip(correctedWords)
+                                .firstOrNull { (old, new) -> old != new }?.first
+                                ?: originalWords.firstOrNull().orEmpty()
+                            if (redHighlight && suggestionViews.isNotEmpty()) {
+                                suggestionContainer.visibility = View.VISIBLE
+                                suggestionViews[0].text = wrongWord
+                                suggestionViews[0].setTextColor(Color.rgb(244, 92, 92))
+                                suggestionViews[0].isEnabled = false
+                                suggestionViews[1].text = corrected
+                                suggestionViews[1].setTextColor(labelColor)
+                                suggestionViews[1].textSize = 11f
+                                suggestionViews[1].isEnabled = true
+                                suggestionViews[2].text = ""
+                                suggestionViews[2].visibility = View.INVISIBLE
+                            } else {
+                                showSuggestionOptions(listOf(corrected))
+                                suggestionViews.firstOrNull()?.textSize = 11f
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Optional AI feature: never block or interrupt typing.
+                }
+            }
+        }
+        pendingGrammarRequest = request
+        suggestionHandler.postDelayed(request, 900L)
     }
 
     private fun replaceCurrentWord(replacement: String) {
@@ -1366,7 +1621,9 @@ class AIKeyboardService : InputMethodService() {
         }
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
+        if (value == " ") requestEnglishAutoCorrection()
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
+        if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
         updateSuggestions()
         if (shifted) {
             shifted = false
@@ -1487,6 +1744,25 @@ class AIKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
+    private val softRainbowPalette = intArrayOf(
+        Color.rgb(185, 154, 217), Color.rgb(169, 217, 206), Color.rgb(168, 200, 232),
+        Color.rgb(232, 185, 169), Color.rgb(232, 217, 159), Color.rgb(220, 175, 201)
+    )
+
+    private fun isSoftRainbowEnabled(): Boolean =
+        getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+            .getBoolean("soft_rainbow_keys_enabled", false)
+
+    private fun animateKeyBackground(view: View, fromColor: Int, toColor: Int, duration: Long) {
+        ValueAnimator.ofArgb(fromColor, toColor).apply {
+            this.duration = duration
+            addUpdateListener { animator ->
+                (view.background as? GradientDrawable)?.setColor(animator.animatedValue as Int)
+            }
+            start()
+        }
+    }
+
     private fun keyButton(label: String, special: Boolean = false, fastCommit: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
         text = label
         textSize = if (label.length == 1) 21f else 14f
@@ -1494,7 +1770,8 @@ class AIKeyboardService : InputMethodService() {
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        val normalBackground = roundedKey(if (special) specialColor else keyColor, 10)
+        val normalBackgroundColor = if (special) specialColor else keyColor
+        val normalBackground = roundedKey(normalBackgroundColor, 10)
         val pressedBackground = roundedKey(
             if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135),
             10
@@ -1509,6 +1786,7 @@ class AIKeyboardService : InputMethodService() {
         isFocusable = false
         isHapticFeedbackEnabled = true
         var gestureUndo: (() -> Unit)? = null
+        var activeFlashColor = normalBackgroundColor
         val cancelSlop = dp(10).toFloat()
         setOnTouchListener { view, event ->
             fun releasedInside(): Boolean =
@@ -1522,7 +1800,14 @@ class AIKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_DOWN -> {
                     view.animate().cancel()
                     view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.92f).setDuration(16).start()
-                    background = pressedBackground
+                    if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
+                    if (isSoftRainbowEnabled()) {
+                        activeFlashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
+                        softRainbowColorIndex++
+                        (view.background as? GradientDrawable)?.setColor(activeFlashColor)
+                    } else {
+                        background = pressedBackground
+                    }
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
@@ -1539,7 +1824,12 @@ class AIKeyboardService : InputMethodService() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    releaseVisual()
+                    if (isSoftRainbowEnabled()) {
+                        view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(40).start()
+                        animateKeyBackground(view, activeFlashColor, normalBackgroundColor, 130)
+                    } else {
+                        releaseVisual()
+                    }
                     if (label == "⌫") {
                         stopBackspaceRepeat()
                         return@setOnTouchListener true
