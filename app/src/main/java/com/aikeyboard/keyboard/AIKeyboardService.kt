@@ -869,20 +869,46 @@ class AIKeyboardService : InputMethodService() {
             return
         }
 
-        // Smart Reply accepts only a fresh, explicitly highlighted text selection.
-        // Long-press, quoted preview, typed draft, and older cached text are rejected.
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
         val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
         val captureType = accessPrefs.getString("capture_type", "").orEmpty()
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
-        val contextText = accessibilityMessage.takeIf {
-            (captureType == "selection" || captureType == "message_selection") &&
+        var contextText = accessibilityMessage.takeIf {
+            captureType in listOf("selection", "message_selection", "quoted_reply") &&
                 it.isNotBlank() && age in 0L..60_000L
         }.orEmpty()
 
-        // Consume the cached selection on every attempt so an old highlight can
-        // never leak into a different chat or a later Smart Reply request.
+        // Universal copy -> paste path: accept clipboard text only when that exact
+        // text is present immediately before the cursor (or currently selected)
+        // in this active message composer. Merely copying unrelated text is not enough.
+        if (contextText.isBlank()) {
+            try {
+                val clip = clipboardManager.primaryClip
+                val copied = if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
+                } else ""
+                if (copied.isNotBlank() && copied.length <= 5000) {
+                    val beforeCursor = currentInputConnection
+                        ?.getTextBeforeCursor(5000, 0)?.toString().orEmpty()
+                    val selectedInComposer = currentInputConnection
+                        ?.getSelectedText(0)?.toString().orEmpty()
+                    fun normalize(value: String) = value.replace(Regex("\\s+"), " ").trim()
+                    val normalizedCopy = normalize(copied)
+                    if (normalizedCopy.isNotBlank() &&
+                        (normalize(beforeCursor).endsWith(normalizedCopy) ||
+                         normalize(selectedInComposer) == normalizedCopy)
+                    ) {
+                        contextText = copied
+                    }
+                }
+            } catch (_: Exception) {
+                // Clipboard access can be restricted by Android or the host app.
+            }
+        }
+
+        // Consume cached selection/quoted context on every attempt so an old
+        // message cannot leak into another app or conversation.
         accessPrefs.edit()
             .remove("selected_message")
             .remove("captured_at")
@@ -893,7 +919,7 @@ class AIKeyboardService : InputMethodService() {
         if (contextText.isBlank()) {
             Toast.makeText(
                 this,
-                "Pehle incoming message ko select/highlight karo, phir Smart Reply dabao.",
+                "Message ko select karo, copy karke composer mein paste karo, ya right-swipe karke quoted reply kholo.",
                 Toast.LENGTH_LONG
             ).show()
             return
