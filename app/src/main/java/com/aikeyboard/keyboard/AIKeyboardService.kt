@@ -253,9 +253,9 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showClipboardHistory() }
+            { showToolsMenu() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -280,7 +280,7 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
+                        else -> "Open keyboard tools menu"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -714,6 +714,20 @@ class AIKeyboardService : InputMethodService() {
         } catch (_: Exception) {
             // Clipboard access can be restricted by the host app or Android version.
         }
+    }
+
+    private fun showToolsMenu() {
+        val items = arrayOf("Clipboard History")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Tools")
+            .setItems(items) { _, which ->
+                if (which == 0) showClipboardHistory()
+            }
+            .setNegativeButton("Close", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
     }
 
     private fun showClipboardHistory() {
@@ -1558,7 +1572,7 @@ class AIKeyboardService : InputMethodService() {
                 }
                 line.addView(button, keyParams(1f))
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
+            if (index == 2) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
