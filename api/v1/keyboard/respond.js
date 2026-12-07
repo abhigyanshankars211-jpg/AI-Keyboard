@@ -106,8 +106,19 @@ module.exports = async function handler(req, res) {
       { role: "user", content: prompt.trim() }
     ];
     const failures = [];
+    // Keep the whole provider fallback chain inside the Vercel function budget.
+    // Provider order, model selection, credentials and fallback behavior stay unchanged.
+    const providerDeadline = Date.now() + 42000;
+    const providerTimeoutMs = () => Math.max(
+      1000,
+      Math.min(20000, providerDeadline - Date.now() - 1000)
+    );
 
     for (const provider of providers) {
+      if (Date.now() >= providerDeadline) {
+        failures.push("Remaining providers skipped because the AI request time budget was reached.");
+        break;
+      }
       try {
         let upstream;
         let model;
@@ -128,7 +139,7 @@ module.exports = async function handler(req, res) {
               top_p: 0.95,
               stream: false
             }),
-            signal: AbortSignal.timeout(45000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         } else if (provider === "gemini") {
           const preferredModel = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
@@ -147,7 +158,7 @@ module.exports = async function handler(req, res) {
                     contents: [{ role: "user", parts: [{ text: prompt.trim() }] }],
                     generationConfig: { maxOutputTokens: 1200, temperature: 0.7 }
                   }),
-                  signal: AbortSignal.timeout(30000)
+                  signal: AbortSignal.timeout(providerTimeoutMs())
                 }
               );
               if (upstream.ok) break;
@@ -177,7 +188,7 @@ module.exports = async function handler(req, res) {
               "X-Title": "AI Keyboard"
             },
             body: JSON.stringify({ model, messages, max_tokens: 1200, stream: false }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         } else if (provider === "freellmapi") {
           const endpoint = freeLlmBaseUrl.endsWith("/v1")
@@ -191,7 +202,7 @@ module.exports = async function handler(req, res) {
               "Content-Type": "application/json"
             },
             body: JSON.stringify({ model, messages, max_tokens: 1200, stream: false }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         } else {
           model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
@@ -208,7 +219,7 @@ module.exports = async function handler(req, res) {
               max_output_tokens: 1200,
               store: false
             }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         }
 
