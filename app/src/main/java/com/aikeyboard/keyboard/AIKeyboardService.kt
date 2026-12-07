@@ -869,32 +869,35 @@ class AIKeyboardService : InputMethodService() {
             return
         }
 
-        // This text comes only from a recent explicit selection/long-press in any app.
+        // Smart Reply accepts only a fresh, explicitly highlighted text selection.
+        // Long-press, quoted preview, typed draft, and older cached text are rejected.
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
         val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+        val captureType = accessPrefs.getString("capture_type", "").orEmpty()
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
         val contextText = accessibilityMessage.takeIf {
-            it.isNotBlank() && age in 0L..180_000L
+            captureType == "selection" && it.isNotBlank() && age in 0L..60_000L
         }.orEmpty()
 
-        if (contextText.isBlank()) {
-            Toast.makeText(
-                this,
-                "Select the message text or swipe that message to Reply first, then tap Smart Reply.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        // Consume the exact user-selected/reply-preview message so it cannot
-        // be reused accidentally on the next screen or in another app.
+        // Consume the cached selection on every attempt so an old highlight can
+        // never leak into a different chat or a later Smart Reply request.
         accessPrefs.edit()
             .remove("selected_message")
             .remove("captured_at")
             .remove("capture_type")
             .remove("source_package")
             .apply()
+
+        if (contextText.isBlank()) {
+            Toast.makeText(
+                this,
+                "Pehle incoming message ko select/highlight karo, phir Smart Reply dabao.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
         generateSmartReplies(contextText)
     }
 
