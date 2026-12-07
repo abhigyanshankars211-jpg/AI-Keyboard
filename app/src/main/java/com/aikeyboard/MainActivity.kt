@@ -206,6 +206,36 @@ class MainActivity : Activity() {
         }
         typingCard.addView(pianoToneSwitch)
         typingCard.addView(label(
+            "Speak the name of each pressed alphabet key using the device's text-to-speech voice. Works offline when an English voice is installed.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 8))
+        val alphabetVoiceSwitch = Switch(this).apply {
+            text = "Alphabet Voice (A–Z)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("key_pronunciation_alphabet_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("key_pronunciation_alphabet_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Alphabet Voice ON" else "Alphabet Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(alphabetVoiceSwitch)
+        typingCard.addView(label(
+            "Speak the name of each pressed number key (0–9). This setting works independently of Alphabet Voice and Piano Key Tone.",
+            13f, textMuted, false
+        ), marginParams(top = 12, bottom = 8))
+        val numberVoiceSwitch = Switch(this).apply {
+            text = "Number Voice (0–9)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("key_pronunciation_number_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("key_pronunciation_number_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Number Voice ON" else "Number Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(numberVoiceSwitch)
+        typingCard.addView(label(
             "When enabled, Gyan AI checks a completed sentence after you type . ! or ?. The sentence is sent to your configured AI service only while this option is ON. Suggestions never replace your text unless you tap them. Disabled in password and other sensitive fields.",
             13f, textMuted, false
         ), marginParams(top = 14, bottom = 10))
