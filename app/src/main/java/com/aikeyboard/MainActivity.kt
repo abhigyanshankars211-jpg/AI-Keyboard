@@ -345,6 +345,22 @@ class MainActivity : Activity() {
             }
         }
         animationCard.addView(popUpSwitch)
+
+        animationCard.addView(label(
+            "Speak each completed word once when its Word Pop-up animation starts. Uses the device's text-to-speech voice and does not change the animation.",
+            13f, textMuted, false
+        ), marginParams(top = 12, bottom = 8))
+        val wordVoiceSwitch = Switch(this).apply {
+            text = "Word Voice (Speak Full Word)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("word_popup_voice_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("word_popup_voice_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Word Voice ON" else "Word Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        animationCard.addView(wordVoiceSwitch)
         animationCard.addView(label(
             "Make the cat jump and burst into golden sparkles when a supported app exposes its Send button click event.",
             13f, textMuted, false
