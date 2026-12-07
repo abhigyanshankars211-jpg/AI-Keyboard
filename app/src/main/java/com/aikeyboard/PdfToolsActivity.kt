@@ -26,6 +26,8 @@ class PdfToolsActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private var busy = false
+    private var generatedPdf: File? = null
+    private lateinit var sharePdfButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +73,13 @@ class PdfToolsActivity : Activity() {
             setPadding(0, dp(18), 0, 0)
         }
         root.addView(status)
+        sharePdfButton = Button(this).apply {
+            text = "Send / Share PDF"
+            isAllCaps = false
+            visibility = View.GONE
+            setOnClickListener { generatedPdf?.let { shareFile(it, "application/pdf") } }
+        }
+        root.addView(sharePdfButton, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) })
         val back = Button(this).apply {
             text = "Back"
             isAllCaps = false
@@ -202,8 +211,12 @@ class PdfToolsActivity : Activity() {
             }
             val result = output
             runOnUiThread {
-                setBusy(false, error ?: "PDF created successfully.")
-                if (error == null && result != null) shareFile(result, "application/pdf")
+                setBusy(false, error ?: "PDF created successfully. Tap below to send or share it.")
+                if (error == null && result != null) {
+                    generatedPdf = result
+                    sharePdfButton.visibility = View.VISIBLE
+                    shareFile(result, "application/pdf")
+                }
             }
         }
     }
@@ -353,11 +366,12 @@ class PdfToolsActivity : Activity() {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(send, "Save or share PDF"))
+            startActivity(Intent.createChooser(send, "Send or share PDF"))
         } catch (e: Exception) {
-            Toast.makeText(this, "File created at: ${file.absolutePath}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "PDF created, but sharing failed: ${e.message ?: "unknown error"}. Use Send / Share PDF below.", Toast.LENGTH_LONG).show()
         }
     }
 
