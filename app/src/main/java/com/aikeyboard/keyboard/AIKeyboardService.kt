@@ -877,7 +877,8 @@ class AIKeyboardService : InputMethodService() {
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
         val contextText = accessibilityMessage.takeIf {
-            captureType == "selection" && it.isNotBlank() && age in 0L..60_000L
+            (captureType == "selection" || captureType == "message_selection") &&
+                it.isNotBlank() && age in 0L..60_000L
         }.orEmpty()
 
         // Consume the cached selection on every attempt so an old highlight can
