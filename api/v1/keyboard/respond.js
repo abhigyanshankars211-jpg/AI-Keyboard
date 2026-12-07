@@ -80,7 +80,7 @@ module.exports = async function handler(req, res) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idToken: accessToken }),
-        signal: AbortSignal.timeout(providerTimeoutMs())
+        signal: AbortSignal.timeout(15000)
       }
     );
     if (!identity.ok) return send(res, 401, { error: "Your session has expired. Please sign in again." });
