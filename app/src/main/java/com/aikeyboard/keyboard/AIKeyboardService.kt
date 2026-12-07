@@ -2011,7 +2011,29 @@ class AIKeyboardService : InputMethodService() {
             return
         }
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
-        currentInputConnection?.commitText(value, 1)
+        val connection = currentInputConnection
+        if (connection != null) {
+            val accepted = try {
+                connection.commitText(value, 1)
+            } catch (_: Exception) {
+                false
+            }
+            // If an editor rejects commitText, retry a single Latin letter or digit
+            // through Android's standard key-event path.
+            if (!accepted && value.length == 1) {
+                val character = value[0]
+                val keyCode = when {
+                    character in 'a'..'z' -> android.view.KeyEvent.KEYCODE_A + (character - 'a')
+                    character in 'A'..'Z' -> android.view.KeyEvent.KEYCODE_A + (character - 'A')
+                    character in '0'..'9' -> android.view.KeyEvent.KEYCODE_0 + (character - '0')
+                    else -> android.view.KeyEvent.KEYCODE_UNKNOWN
+                }
+                if (keyCode != android.view.KeyEvent.KEYCODE_UNKNOWN) {
+                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+                }
+            }
+        }
         if (value == " ") requestEnglishAutoCorrection()
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
@@ -2089,6 +2111,8 @@ class AIKeyboardService : InputMethodService() {
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    // Prevent the parent keyboard window from stealing an in-progress key tap.
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
                     if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
                     if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakPressedKey(label)
                     view.animate().scaleX(0.97f).scaleY(0.96f).alpha(0.94f).setDuration(35).start()
@@ -2107,6 +2131,7 @@ class AIKeyboardService : InputMethodService() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(55).start()
                     if (isSoftRainbowEnabled()) {
                         animateKeyBackground(view, softRainbowPalette[(softRainbowColorIndex - 1).coerceAtLeast(0) % softRainbowPalette.size], normalBackgroundColor, 190)
