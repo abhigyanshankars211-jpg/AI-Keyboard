@@ -103,40 +103,49 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Smart Reply context is captured ONLY from Android's explicit text-selection event.
-        // Long-presses and quoted-reply previews are deliberately not treated as selection.
-        if (!selectionEvent) {
+        // Accept either an actual highlighted text range OR an explicit
+        // long-press on a single message bubble (WhatsApp selects whole bubbles).
+        // For long-press, read only the pressed node itself: never walk siblings,
+        // parents, the window root, or nearby chat history.
+        val messageLongPress = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+        if (!selectionEvent && !messageLongPress) {
             source?.recycle()
             return
         }
 
         try {
             val prefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-            if (event.isPassword || source?.isPassword == true) {
+            if (event.isPassword || source?.isPassword == true || source?.isEditable == true) {
                 prefs.edit().remove("selected_message").remove("captured_at")
                     .remove("capture_type").remove("source_package").apply()
                 return
             }
 
-            val eventText = event.text.joinToString(" ").trim()
-            val nodeText = source?.text?.toString().orEmpty()
-            val startIndex = event.fromIndex.takeIf { it >= 0 }
-                ?: source?.textSelectionStart ?: -1
-            val endIndex = event.toIndex.takeIf { it >= 0 }
-                ?: source?.textSelectionEnd ?: -1
-            val selectedRange = if (startIndex >= 0 && endIndex > startIndex &&
-                endIndex <= nodeText.length
-            ) nodeText.substring(startIndex, endIndex).trim() else ""
-
-            // For apps that omit node indices, accept event.text only because this
-            // callback itself is the explicit text-selection-changed event.
-            val selectedText = selectedRange.ifBlank { eventText }
-                .replace(Regex("\\s+"), " ")
-                .trim()
-                .take(5000)
+            val selectedText = if (messageLongPress) {
+                // WhatsApp's message-bubble selection is a long-click, not a
+                // text-range selection. Use only text exposed by that exact node.
+                source?.text?.toString().orEmpty()
+                    .ifBlank { source?.contentDescription?.toString().orEmpty() }
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .take(5000)
+            } else {
+                val eventText = event.text.joinToString(" ").trim()
+                val nodeText = source?.text?.toString().orEmpty()
+                val startIndex = event.fromIndex.takeIf { it >= 0 }
+                    ?: source?.textSelectionStart ?: -1
+                val endIndex = event.toIndex.takeIf { it >= 0 }
+                    ?: source?.textSelectionEnd ?: -1
+                val selectedRange = if (startIndex >= 0 && endIndex > startIndex &&
+                    endIndex <= nodeText.length
+                ) nodeText.substring(startIndex, endIndex).trim() else ""
+                selectedRange.ifBlank { eventText }
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .take(5000)
+            }
 
             if (selectedText.isBlank()) {
-                // A deselection/empty selection invalidates any older message.
                 prefs.edit().remove("selected_message").remove("captured_at")
                     .remove("capture_type").remove("source_package").apply()
                 return
@@ -144,7 +153,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
             prefs.edit()
                 .putString("selected_message", selectedText)
-                .putString("capture_type", "selection")
+                .putString("capture_type", if (messageLongPress) "message_selection" else "selection")
                 .putLong("captured_at", System.currentTimeMillis())
                 .putString("source_package", event.packageName?.toString().orEmpty())
                 .apply()
