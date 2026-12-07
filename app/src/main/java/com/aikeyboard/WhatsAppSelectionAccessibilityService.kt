@@ -51,9 +51,6 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
-        val selectedViewEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
-        val longPressEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
-        val quotedReplyChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         val buddyUiEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -85,15 +82,13 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             isSendButtonEvent(event, source) && isCatSendBurstEnabled() &&
             isBuddyEnabled() && isKeyboardVisible()
         ) celebrateCatSend()
-        // Text-change events must be handled before the selection/reply filter.
-        // Otherwise Falling Words never receives the event that completes a word.
+        // Keep the existing word animations independent from Smart Reply capture.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             try {
                 if (source != null) {
                     if (!source.isEditable && !source.isPassword && !event.isPassword) {
                         triggerSpecialCelebration(source.text?.toString().orEmpty())
                     }
-                    // These are alternative modes: never run both animations for one word.
                     if (isPopUpWordEnabled()) {
                         hideFallingWord()
                         animatePopUpCompletedWord(event, source)
@@ -107,92 +102,54 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             }
             return
         }
-        if (!selectionEvent && !selectedViewEvent && !longPressEvent && !quotedReplyChange) {
+
+        // Smart Reply context is captured ONLY from Android's explicit text-selection event.
+        // Long-presses and quoted-reply previews are deliberately not treated as selection.
+        if (!selectionEvent) {
             source?.recycle()
             return
         }
 
-        val eventText = event.text.joinToString(" ").trim()
         try {
-            if (event.isPassword || source?.isPassword == true) return
-            if (quotedReplyChange && source != null && !source.isEditable) {
-                triggerSpecialCelebration(source.text?.toString().orEmpty().ifBlank { source.contentDescription?.toString().orEmpty() })
-            }
-
-            val directText = source?.text?.toString().orEmpty()
-            val nodeText = directText.ifBlank { eventText }
-            val candidates = mutableListOf<String>()
-            val captureType: String
-
-            if (selectionEvent || selectedViewEvent) {
-                // Use the exact highlighted range. Some apps provide useful
-                // event text but no AccessibilityNodeInfo source.
-                val start = event.fromIndex.takeIf { it >= 0 }
-                    ?: source?.textSelectionStart ?: -1
-                val end = event.toIndex.takeIf { it >= 0 }
-                    ?: source?.textSelectionEnd ?: -1
-                val exactRange = if (start >= 0 && end > start && end <= nodeText.length) {
-                    nodeText.substring(start, end)
-                } else ""
-                // Some chat apps expose only the highlighted text in event.text
-                // and omit the source node or selection indices.
-                val selectedText = exactRange.ifBlank { eventText.trim() }
-                if (selectedText.isBlank()) return
-                candidates.add(selectedText)
-                captureType = "selection"
-            } else if (longPressEvent) {
-                // A long-click event is itself explicit user intent. If Android
-                // omits its source node, use only text attached to that event.
-                if (source?.isEditable == true) return
-                val direct = nodeText.ifBlank {
-                    source?.contentDescription?.toString().orEmpty()
-                }.trim()
-                if (direct.isNotBlank()) {
-                    candidates.add(direct)
-                } else if (source != null) {
-                    collectLongPressedNodeText(source, candidates)
-                }
-                captureType = "long_press"
-            } else {
-                // Some apps report the composer (an editable node) as the source
-                // when a quoted-reply preview appears. In that case inspect only
-                // the immediately preceding sibling in the composer container:
-                // this is where native reply previews are commonly exposed.
-                // Never inspect the window root, later siblings, or chat history.
-                if (source == null) return
-                if (source.isEditable) {
-                    collectImmediateReplyPreviewSibling(source, candidates)
-                } else {
-                    collectNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
-                }
-                captureType = "reply_preview"
-            }
-
-            val message = candidates
-                .map { it.replace(Regex("\\s+"), " ").trim() }
-                .filter { it.length in 1..5000 }
-                .distinct()
-                .maxByOrNull { it.length }
-                ?: return
-
             val prefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-            val previousType = prefs.getString("capture_type", "").orEmpty()
-            val previousAt = prefs.getLong("captured_at", 0L)
-            val previousIsFreshSelection = previousType == "selection" &&
-                System.currentTimeMillis() - previousAt in 0L..120_000L
-            // Once exact highlighted text is captured, ignore subsequent generic
-            // long-press/reply-preview events. They often expose a neighbouring
-            // message or the composer rather than the highlighted substring.
-            if (previousIsFreshSelection && captureType != "selection") return
+            if (event.isPassword || source?.isPassword == true) {
+                prefs.edit().remove("selected_message").remove("captured_at")
+                    .remove("capture_type").remove("source_package").apply()
+                return
+            }
+
+            val eventText = event.text.joinToString(" ").trim()
+            val nodeText = source?.text?.toString().orEmpty()
+            val startIndex = event.fromIndex.takeIf { it >= 0 }
+                ?: source?.textSelectionStart ?: -1
+            val endIndex = event.toIndex.takeIf { it >= 0 }
+                ?: source?.textSelectionEnd ?: -1
+            val selectedRange = if (startIndex >= 0 && endIndex > startIndex &&
+                endIndex <= nodeText.length
+            ) nodeText.substring(startIndex, endIndex).trim() else ""
+
+            // For apps that omit node indices, accept event.text only because this
+            // callback itself is the explicit text-selection-changed event.
+            val selectedText = selectedRange.ifBlank { eventText }
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .take(5000)
+
+            if (selectedText.isBlank()) {
+                // A deselection/empty selection invalidates any older message.
+                prefs.edit().remove("selected_message").remove("captured_at")
+                    .remove("capture_type").remove("source_package").apply()
+                return
+            }
 
             prefs.edit()
-                .putString("selected_message", message)
-                .putString("capture_type", captureType)
+                .putString("selected_message", selectedText)
+                .putString("capture_type", "selection")
                 .putLong("captured_at", System.currentTimeMillis())
                 .putString("source_package", event.packageName?.toString().orEmpty())
                 .apply()
         } catch (_: Exception) {
-            // Apps may intentionally expose no selected/quoted text to accessibility.
+            // Some apps do not expose selected text through accessibility.
         } finally {
             source?.recycle()
         }
