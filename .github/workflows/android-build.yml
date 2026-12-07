@@ -102,3 +102,5 @@ jobs:
 # Run Android CI for WhatsApp selected-message Smart Reply fix.
 
 # Trigger Android CI for universal Smart Reply context support.
+
+# Rebuild after Smart Reply capture-type gate fix.
