@@ -717,14 +717,44 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun showToolsMenu() {
-        val items = arrayOf("Clipboard History")
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Tools")
-            .setItems(items) { _, which ->
-                if (which == 0) showClipboardHistory()
+        val options = listOf(
+            "📋  Clipboard History" to { showClipboardHistory() },
+            "📄  PDF Tools" to {
+                try {
+                    startActivity(android.content.Intent(this@AIKeyboardService, com.aikeyboard.PdfToolsActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
+                }
             }
+        )
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(20, 24, 35))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gyan AI Tools")
+            .setView(content)
             .setNegativeButton("Close", null)
             .create()
+        options.forEach { option ->
+            val item = TextView(this).apply {
+                text = option.first
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(16), dp(14), dp(16))
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {
+                    dialog.dismiss()
+                    option.second.invoke()
+                }
+            }
+            content.addView(item, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        }
         attachDialogToKeyboard(dialog)
         dialog.show()
         applyDarkDialog(dialog)
