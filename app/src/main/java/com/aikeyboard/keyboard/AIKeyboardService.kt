@@ -873,10 +873,14 @@ class AIKeyboardService : InputMethodService() {
         val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
         val captureType = accessPrefs.getString("capture_type", "").orEmpty()
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
+        val capturePackage = accessPrefs.getString("source_package", "").orEmpty()
+        val activePackage = currentInputEditorInfo?.packageName?.toString().orEmpty()
+        val sameApp = capturePackage.isNotBlank() && activePackage.isNotBlank() &&
+            capturePackage == activePackage
         val age = System.currentTimeMillis() - capturedAt
         var contextText = accessibilityMessage.takeIf {
             captureType in listOf("selection", "message_selection", "quoted_reply") &&
-                it.isNotBlank() && age in 0L..60_000L
+                sameApp && it.isNotBlank() && age in 0L..60_000L
         }.orEmpty()
 
         // Universal copy -> paste path: accept clipboard text only when that exact
