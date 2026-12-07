@@ -149,10 +149,9 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showToolsMenu() },
-            { showTextToVoicePrompt() }
+            { showToolsMenu() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools", "🔊 Voice")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -177,8 +176,8 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        3 -> "Open tools menu: Clipboard and PDF"
-                        else -> "Open Text to Voice"
+                        3 -> "Open tools menu: Clipboard, PDF, Image Compress and Voice Generate"
+                        else -> ""
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -187,7 +186,7 @@ class AIKeyboardService : InputMethodService() {
                         toolbarActions[index].invoke()
                     }
                 }
-                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 0.95f, 0.85f)[index]))
+                addView(actionButton, toolParams(listOf(1.15f, 0.95f, 0.8f, 1.0f)[index]))
             }
         }
         panel.addView(toolbar, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
@@ -607,6 +606,10 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun showToolsMenu() {
+        if (isSensitiveField()) {
+            Toast.makeText(this, "Tools are disabled in password fields.", Toast.LENGTH_LONG).show()
+            return
+        }
         val options = listOf(
             "📋  Clipboard History" to { showClipboardHistory() },
             "📄  PDF Tools" to {
@@ -616,7 +619,16 @@ class AIKeyboardService : InputMethodService() {
                 } catch (_: Exception) {
                     Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
                 }
-            }
+            },
+            "🖼️  Image Compress" to {
+                try {
+                    startActivity(Intent(this@AIKeyboardService, com.aikeyboard.ImageCompressActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open Image Compress.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            "🔊  Voice Generate" to { showTextToVoicePrompt() }
         )
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
