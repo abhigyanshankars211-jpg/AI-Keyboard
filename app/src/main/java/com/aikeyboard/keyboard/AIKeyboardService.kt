@@ -879,8 +879,13 @@ class AIKeyboardService : InputMethodService() {
             capturePackage == activePackage
         val age = System.currentTimeMillis() - capturedAt
         var contextText = accessibilityMessage.takeIf {
-            captureType in listOf("selection", "message_selection", "quoted_reply") &&
-                sameApp && it.isNotBlank() && age in 0L..60_000L
+            captureType in listOf(
+                "selection",
+                "message_selection",
+                "long_press",
+                "quoted_reply",
+                "reply_preview"
+            ) && sameApp && it.isNotBlank() && age in 0L..180_000L
         }.orEmpty()
 
         // Universal copy -> paste path: accept clipboard text only when that exact
