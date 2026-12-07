@@ -40,6 +40,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.io.BufferedOutputStream
@@ -825,31 +826,73 @@ class AIKeyboardService : InputMethodService() {
             return
         }
 
-        // This text comes only from a recent explicit selection/long-press in any app.
+        // The quoted or long-pressed message is written by the accessibility
+        // process. A swipe and this tap can overlap, so read twice and keep
+        // the newer capture. Stale text from another bubble is not reused.
+        serviceScope.launch {
+            val first = readSmartReplyContext()
+            delay(450)
+            val second = readSmartReplyContext()
+            val contextText = when {
+                second.text.isNotBlank() && second.capturedAt >= first.capturedAt -> second.text
+                first.text.isNotBlank() -> first.text
+                else -> ""
+            }
+            if (contextText.isBlank()) {
+                showSmartReplyInputDialog()
+                return@launch
+            }
+            getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE).edit()
+                .remove("selected_message")
+                .remove("captured_at")
+                .remove("capture_type")
+                .remove("source_package")
+                .apply()
+            generateSmartReplies(contextText)
+        }
+    }
+
+    private data class SmartReplyContext(val text: String, val capturedAt: Long)
+
+    /** Selected, long-pressed, or quoted message only. Ignores file names and old chats. */
+    private fun readSmartReplyContext(): SmartReplyContext {
         val accessPrefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
-        val accessibilityMessage = accessPrefs.getString("selected_message", "").orEmpty().trim()
+        val message = accessPrefs.getString("selected_message", "").orEmpty().trim()
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val age = System.currentTimeMillis() - capturedAt
-        val contextText = accessibilityMessage.takeIf {
-            it.isNotBlank() && age in 0L..180_000L
-        }.orEmpty()
+        val captureType = accessPrefs.getString("capture_type", "").orEmpty()
+        val editorPackage = currentInputEditorInfo?.packageName?.toString().orEmpty()
+        val sourcePackage = accessPrefs.getString("source_package", "").orEmpty()
+        val sameApp = editorPackage.isBlank() || sourcePackage.isBlank() || editorPackage == sourcePackage
+        val usable = message.isNotBlank() &&
+            age in 0L..90_000L &&
+            captureType in setOf("selection", "long_press", "reply_preview") &&
+            sameApp &&
+            !isSmartReplyChrome(message)
+        return if (usable) SmartReplyContext(message, capturedAt) else SmartReplyContext("", capturedAt)
+    }
 
-        if (contextText.isBlank()) {
-            // No highlighted message. Let the user type or paste one.
-            // Other toolbar actions are not involved.
-            showSmartReplyInputDialog()
-            return
-        }
+    private fun isSmartReplyChrome(raw: String): Boolean {
+        val text = raw.replace(Regex("\\s+"), " ").trim()
+        if (text.length !in 1..5000) return true
+        val lower = text.lowercase()
+        if (lower in setOf(
+                "you", "message", "reply", "cancel", "delivered", "read", "sent",
+                "pdf", "document", "photo", "video", "emoji", "camera"
+            )
+        ) return true
+        if (Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-""").containsMatchIn(text)) return true
+        if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".png")) return true
+        if (Regex("""^\d{1,2}:\d{2}(\s*[ap]m)?$""", RegexOption.IGNORE_CASE).matches(text)) return true
+        if (!text.any { it.isLetter() }) return true
+        return false
+    }
 
-        // Consume the exact user-selected/reply-preview message so it cannot
-        // be reused accidentally on the next screen or in another app.
-        accessPrefs.edit()
-            .remove("selected_message")
-            .remove("captured_at")
-            .remove("capture_type")
-            .remove("source_package")
-            .apply()
-        generateSmartReplies(contextText)
+    private fun smartReplyInstruction(message: String): String {
+        val rules = "Write exactly three distinct, short, natural replies that answer this incoming message directly. Do not change the subject. Match its language and script: English -> English only; Hinglish (Roman Hindi, with or without English words) -> Hinglish in Roman script; Devanagari Hindi -> Devanagari. Do not translate. Output only the three replies, one per line, with no numbering, bullets, or explanation. Do not invent facts."
+        val room = (960 - rules.length).coerceAtLeast(40)
+        val clipped = message.trim().replace("\"", "'").replace(Regex("\\s+"), " ").take(room)
+        return "Incoming message: \"$clipped\". $rules".take(1000)
     }
 
     private fun showSmartReplyInputDialog() {
@@ -913,7 +956,7 @@ class AIKeyboardService : InputMethodService() {
             try {
                 val request = AIRequest(
                     prompt = contextText,
-                    instruction = "Write exactly three distinct, short, natural replies to this incoming message. First identify the language actually used in the incoming message and reply in that same language and writing style. If the incoming message is English, write all three replies in natural English only; do not use Hindi or Hinglish. If the incoming message is Hinglish (Hindi expressed in Roman script, mixed naturally with English), write all three replies in natural Hinglish using Roman script. If it is Hindi in Devanagari, reply in Hindi using Devanagari. Do not translate or switch languages. Keep the replies consistent with the incoming message language even if the app or keyboard language is different. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
+                    instruction = smartReplyInstruction(contextText)
                 )
                 val result = OpenAIProvider(backendUrl) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()

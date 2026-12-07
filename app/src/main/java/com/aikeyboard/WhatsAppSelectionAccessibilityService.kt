@@ -19,6 +19,14 @@ import android.view.animation.LinearInterpolator
 import kotlin.math.cos
 import kotlin.math.sin
 
+private val REPLY_CHROME_LABELS = setOf(
+    "you", "message", "reply", "replying", "replying to", "cancel", "close",
+    "delivered", "read", "sent", "edited", "forwarded", "starred", "pdf",
+    "document", "photo", "video", "gif", "sticker", "stickers", "emoji",
+    "emojis", "camera", "attach", "gallery", "voice message", "type a message",
+    "double tap to react", "tap to react"
+)
+
 /**
  * Cross-app Smart Reply context helper.
  * Captures explicit selections/long-presses, and quoted-message preview text
@@ -138,42 +146,46 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
                 // and omit the source node or selection indices.
                 val selectedText = exactRange.ifBlank { eventText.trim() }
                 if (selectedText.isBlank()) return
+                // Selection chrome ("1", a file name, a clock) must not replace
+                // the bubble the user actually long-pressed.
+                if (isReplyChrome(normalizeReplyText(selectedText))) return
                 candidates.add(selectedText)
                 captureType = "selection"
             } else if (longPressEvent) {
-                // A long-click event is itself explicit user intent. If Android
-                // omits its source node, use only text attached to that event.
+                // A long-click event is itself explicit user intent. Read only
+                // the pressed bubble, never a neighbouring message or file row.
                 if (source?.isEditable == true) return
-                val direct = nodeText.ifBlank {
-                    source?.contentDescription?.toString().orEmpty()
-                }.trim()
-                if (direct.isNotBlank()) {
-                    candidates.add(direct)
+                val own = pickReplyMessage(
+                    listOf(nodeText, source?.contentDescription?.toString().orEmpty())
+                )
+                if (own != null) {
+                    candidates.add(own)
                 } else if (source != null) {
-                    collectLongPressedNodeText(source, candidates)
+                    val local = mutableListOf<String>()
+                    collectLongPressedNodeText(source, local)
+                    if (local.size <= 12) pickReplyMessage(local)?.let(candidates::add)
                 }
+                if (candidates.isEmpty()) return
                 captureType = "long_press"
             } else {
-                // Some apps report the composer (an editable node) as the source
-                // when a quoted-reply preview appears. In that case inspect only
-                // the immediately preceding sibling in the composer container:
-                // this is where native reply previews are commonly exposed.
-                // Never inspect the window root, later siblings, or chat history.
+                // Quoted-reply text lives in the small preview above the composer.
+                // A content change on the chat list (PDF name, another bubble,
+                // reaction bar) must not become the message Smart Reply answers.
                 if (source == null) return
-                if (source.isEditable) {
-                    collectImmediateReplyPreviewSibling(source, candidates)
-                } else {
-                    collectNodeText(source, candidates, depth = 0, visited = intArrayOf(0))
-                }
+                collectQuotedReplyText(event, source, candidates)
+                if (candidates.isEmpty()) return
                 captureType = "reply_preview"
             }
 
-            val message = candidates
-                .map { it.replace(Regex("\\s+"), " ").trim() }
-                .filter { it.length in 1..5000 }
-                .distinct()
-                .maxByOrNull { it.length }
-                ?: return
+            val message = if (captureType == "selection") {
+                candidates
+                    .map { it.replace(Regex("\\s+"), " ").trim() }
+                    .filter { it.length in 1..5000 }
+                    .distinct()
+                    .maxByOrNull { it.length }
+            } else {
+                pickReplyMessage(candidates)
+            } ?: return
 
             val prefs = getSharedPreferences("ai_keyboard_accessibility", MODE_PRIVATE)
             val previousType = prefs.getString("capture_type", "").orEmpty()
@@ -211,39 +223,165 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * When the changed node is the composer, inspect only its immediately
-     * preceding sibling (the native quoted-reply preview in common layouts).
+     * Quoted-reply preview sits in the composer chrome, just above the input.
+     * Read only that chip. Never walk the chat list, a PDF row, or the window root.
      */
-    private fun collectImmediateReplyPreviewSibling(
-        editableSource: AccessibilityNodeInfo,
+    private fun collectQuotedReplyText(
+        event: AccessibilityEvent,
+        source: AccessibilityNodeInfo,
         output: MutableList<String>
     ) {
-        val parent = editableSource.parent ?: return
+        if (source.isEditable && !source.isPassword) {
+            collectQuoteAboveEditable(source, output)
+            return
+        }
+        val root = eventWindowRoot(event) ?: return
+        var focused: AccessibilityNodeInfo? = null
         try {
-            var editableIndex = -1
-            for (index in 0 until parent.childCount) {
-                val child = parent.getChild(index) ?: continue
-                try {
-                    if (child.isEditable) {
-                        editableIndex = index
-                        break
-                    }
-                } finally {
-                    child.recycle()
-                }
-            }
-            if (editableIndex <= 0) return
-            val preview = parent.getChild(editableIndex - 1) ?: return
-            try {
-                if (!preview.isEditable && !preview.isPassword) {
-                    collectNodeText(preview, output, depth = 0, visited = intArrayOf(0))
-                }
-            } finally {
-                preview.recycle()
+            focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (focused != null && focused.isEditable && !focused.isPassword) {
+                collectQuoteAboveEditable(focused, output)
             }
         } finally {
-            parent.recycle()
+            focused?.recycle()
+            root.recycle()
         }
+    }
+
+    private fun eventWindowRoot(event: AccessibilityEvent): AccessibilityNodeInfo? {
+        val listed = windows
+        if (listed != null) {
+            for (window in listed) {
+                if (window.id == event.windowId) return window.root
+            }
+        }
+        return rootInActiveWindow
+    }
+
+    /**
+     * Look just above the composer. The quote chip is a preceding sibling of the
+     * input row (sometimes one wrapper higher). Stop at the message list so a
+     * PDF row, another bubble, or the chat title cannot be captured.
+     */
+    private fun collectQuoteAboveEditable(
+        editable: AccessibilityNodeInfo,
+        output: MutableList<String>
+    ) {
+        var node: AccessibilityNodeInfo? = editable
+        var depth = 0
+        val owned = ArrayList<AccessibilityNodeInfo>()
+        try {
+            while (node != null && depth < 4) {
+                val parent = node.parent ?: break
+                owned.add(parent)
+                val index = childIndex(parent, node)
+                if (index > 0) {
+                    val start = maxOf(0, index - 3)
+                    for (siblingIndex in (index - 1) downTo start) {
+                        val sibling = parent.getChild(siblingIndex) ?: continue
+                        var stopAtList = false
+                        try {
+                            if (isMessageList(sibling)) {
+                                stopAtList = true
+                            } else {
+                                val picked = quoteChipMessage(sibling)
+                                if (picked != null) {
+                                    output.add(picked)
+                                    return
+                                }
+                            }
+                        } finally {
+                            sibling.recycle()
+                        }
+                        if (stopAtList) break
+                    }
+                }
+                node = parent
+                depth++
+            }
+        } finally {
+            owned.forEach { runCatching { it.recycle() } }
+        }
+    }
+
+    private fun isMessageList(node: AccessibilityNodeInfo): Boolean {
+        val className = node.className?.toString().orEmpty()
+        return node.isScrollable || className.contains("RecyclerView") ||
+            className.contains("ListView") || className.contains("AbsListView")
+    }
+
+    private fun childIndex(parent: AccessibilityNodeInfo, target: AccessibilityNodeInfo): Int {
+        for (index in 0 until parent.childCount) {
+            val child = parent.getChild(index) ?: continue
+            val same = child == target
+            try {
+                if (same) return index
+            } finally {
+                if (child !== target) child.recycle()
+            }
+        }
+        return -1
+    }
+
+    /** A quote chip is a small non-scrolling group, not a button, list, or file row. */
+    private fun quoteChipMessage(node: AccessibilityNodeInfo): String? {
+        if (node.isEditable || node.isPassword || node.isScrollable) return null
+        val className = node.className?.toString().orEmpty()
+        if (className.contains("RecyclerView") || className.contains("ListView") ||
+            className.contains("AbsListView") || className.contains("ScrollView") ||
+            className.contains("Button") || className.contains("Image")
+        ) return null
+        val viewId = node.viewIdResourceName.orEmpty()
+        if (viewId.contains("emoji", true) || viewId.contains("attach", true) ||
+            viewId.contains("camera", true) || viewId.contains("gallery", true) ||
+            viewId.contains("voice", true) || viewId.contains("mic", true)
+        ) return null
+        val local = mutableListOf<String>()
+        collectNodeText(node, local, depth = 0, visited = intArrayOf(0))
+        val distinct = local.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        // A quote chip has a few lines. A container with many texts is not the chip.
+        if (distinct.isEmpty() || distinct.size > 6) return null
+        return pickReplyMessage(distinct)
+    }
+
+    /**
+     * Prefer the real message line. Drop sender labels, timestamps, delivery
+     * ticks, and document chrome that are longer than a short chat bubble.
+     */
+    private fun pickReplyMessage(candidates: List<String>): String? {
+        val usable = candidates
+            .map { normalizeReplyText(it) }
+            .filter { it.length in 1..5000 && !isReplyChrome(it) }
+            .distinct()
+        return usable.maxByOrNull { it.length }
+    }
+
+    private fun normalizeReplyText(raw: String): String {
+        var text = raw.replace(Regex("\\s+"), " ").trim()
+        text = text.replace(
+            Regex("""(?i)(?:[,•·.]|\s)+\d{1,2}:\d{2}\s*(?:am|pm)?(?:[,.\s]+(?:read|delivered|sent|received))*\s*$"""),
+            ""
+        ).trim()
+        text = text.replace(Regex("""(?i)^(?:you|replying to)\s*[:\-,]\s*"""), "").trim()
+        return text.trim(' ', ',', '.', '·', '•', '-', ':')
+    }
+
+    private fun isReplyChrome(text: String): Boolean {
+        val lower = text.lowercase()
+        if (lower in REPLY_CHROME_LABELS) return true
+        if (Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-""").containsMatchIn(text)) return true
+        if (lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+            lower.endsWith(".png") || lower.endsWith(".mp4") || lower.endsWith(".webp")
+        ) return true
+        if (Regex("""^\d{1,2}:\d{2}(\s*[ap]m)?$""", RegexOption.IGNORE_CASE).matches(text)) return true
+        if (Regex("""\d+\s*pages?\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
+            lower.contains("pdf")
+        ) return true
+        if (Regex("""\d+(\.\d+)?\s*(kb|mb|gb)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
+            text.length < 48
+        ) return true
+        if (text.none { it.isLetter() }) return true
+        return false
     }
 
     /** Bounded traversal of one event node or one reply-preview sibling; never the window root. */
