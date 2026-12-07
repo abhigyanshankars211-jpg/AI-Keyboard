@@ -106,8 +106,19 @@ module.exports = async function handler(req, res) {
       { role: "user", content: prompt.trim() }
     ];
     const failures = [];
+    // Bound the complete fallback chain inside the Vercel function execution window.
+    // Each provider gets a fair share; retries cannot consume the entire request budget.
+    const providerDeadline = Date.now() + 50000;
+    const providerTimeoutMs = () => Math.max(
+      1000,
+      Math.min(30000, providerDeadline - Date.now() - 1000)
+    );
 
     for (const provider of providers) {
+      if (Date.now() >= providerDeadline) {
+        failures.push("Remaining providers skipped because the AI request time budget was reached.");
+        break;
+      }
       try {
         let upstream;
         let model;
@@ -118,7 +129,8 @@ module.exports = async function handler(req, res) {
             method: "POST",
             headers: {
               "Authorization": "Bearer " + nvidiaApiKey,
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "Accept": "application/json"
             },
             body: JSON.stringify({
               model,
@@ -126,9 +138,10 @@ module.exports = async function handler(req, res) {
               max_tokens: 1200,
               temperature: 0.7,
               top_p: 0.95,
+              reasoning_effort: "none",
               stream: false
             }),
-            signal: AbortSignal.timeout(45000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         } else if (provider === "gemini") {
           const preferredModel = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
@@ -147,7 +160,7 @@ module.exports = async function handler(req, res) {
                     contents: [{ role: "user", parts: [{ text: prompt.trim() }] }],
                     generationConfig: { maxOutputTokens: 1200, temperature: 0.7 }
                   }),
-                  signal: AbortSignal.timeout(30000)
+                  signal: AbortSignal.timeout(providerTimeoutMs())
                 }
               );
               if (upstream.ok) break;
@@ -177,7 +190,7 @@ module.exports = async function handler(req, res) {
               "X-Title": "AI Keyboard"
             },
             body: JSON.stringify({ model, messages, max_tokens: 1200, stream: false }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         } else if (provider === "freellmapi") {
           const endpoint = freeLlmBaseUrl.endsWith("/v1")
@@ -191,7 +204,7 @@ module.exports = async function handler(req, res) {
               "Content-Type": "application/json"
             },
             body: JSON.stringify({ model, messages, max_tokens: 1200, stream: false }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         } else {
           model = (process.env.OPENAI_MODEL || "gpt-4.1-mini").trim();
@@ -208,7 +221,7 @@ module.exports = async function handler(req, res) {
               max_output_tokens: 1200,
               store: false
             }),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(providerTimeoutMs())
           });
         }
 
@@ -216,7 +229,14 @@ module.exports = async function handler(req, res) {
         if (!upstream.ok) {
           const detail = data?.error?.message || data?.error || "Provider request failed.";
           const message = typeof detail === "string" ? detail : "Provider returned an error.";
-          failures.push(provider + ": " + message.slice(0, 180));
+          const safeReason = message.replace(/[\\r\\n]+/g, " ").slice(0, 180);
+          failures.push(provider + ": " + safeReason);
+          console.warn("[AI provider fallback]", {
+            provider,
+            model,
+            status: upstream.status,
+            reason: safeReason
+          });
           // A quota/rate-limit or temporary provider failure moves to the next configured provider.
           if (upstream.status === 429 || upstream.status >= 500) continue;
           // Configuration/auth errors should not be hidden by trying unrelated providers.
@@ -254,7 +274,11 @@ module.exports = async function handler(req, res) {
         }
         failures.push(provider + ": empty response");
       } catch (error) {
-        failures.push(provider + ": " + (error?.name === "TimeoutError" ? "request timed out" : "connection failed"));
+        const safeReason = error?.name === "TimeoutError" || error?.name === "AbortError"
+          ? "request timed out"
+          : "connection failed";
+        failures.push(provider + ": " + safeReason);
+        console.warn("[AI provider fallback]", { provider, model, reason: safeReason });
       }
     }
 
