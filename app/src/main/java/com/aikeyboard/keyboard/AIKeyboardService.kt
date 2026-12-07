@@ -253,9 +253,9 @@ class AIKeyboardService : InputMethodService() {
             },
             { showWritingTools() },
             { requestSmartReplies() },
-            { showClipboardHistory() }
+            { showToolsMenu() }
         )
-        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Clipboard")
+        val toolbarLabels = listOf("✦ Gyan AI", "AI Write", "Reply", "Tools")
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -280,7 +280,7 @@ class AIKeyboardService : InputMethodService() {
                         0 -> "Open Gyan AI"
                         1 -> "Open AI writing tools"
                         2 -> "Generate smart replies"
-                        else -> "Open clipboard history"
+                        else -> "Open keyboard tools menu"
                     }
                     setOnClickListener {
                         if (index == 2) {
@@ -716,6 +716,50 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
+    private fun showToolsMenu() {
+        val options = listOf(
+            "📋  Clipboard History" to { showClipboardHistory() },
+            "📄  PDF Tools" to {
+                try {
+                    startActivity(android.content.Intent(this@AIKeyboardService, com.aikeyboard.PdfToolsActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open PDF Tools.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(20, 24, 35))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gyan AI Tools")
+            .setView(content)
+            .setNegativeButton("Close", null)
+            .create()
+        options.forEach { option ->
+            val item = TextView(this).apply {
+                text = option.first
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(16), dp(14), dp(16))
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {
+                    dialog.dismiss()
+                    option.second.invoke()
+                }
+            }
+            content.addView(item, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+        }
+        attachDialogToKeyboard(dialog)
+        dialog.show()
+        applyDarkDialog(dialog)
+    }
+
     private fun showClipboardHistory() {
         if (isSensitiveField()) {
             Toast.makeText(this, "Clipboard history is disabled in password fields.", Toast.LENGTH_LONG).show()
@@ -908,7 +952,7 @@ class AIKeyboardService : InputMethodService() {
                     prompt = contextText,
                     instruction = "Write exactly three distinct, short, natural replies to this incoming message. First identify the language actually used in the incoming message and reply in that same language and writing style. If the incoming message is English, write all three replies in natural English only; do not use Hindi or Hinglish. If the incoming message is Hinglish (Hindi expressed in Roman script, mixed naturally with English), write all three replies in natural Hinglish using Roman script. If it is Hindi in Devanagari, reply in Hindi using Devanagari. Do not translate or switch languages. Keep the replies consistent with the incoming message language even if the app or keyboard language is different. Output only three replies, one per line, without numbering, bullets, or explanations. Do not invent facts or claim actions."
                 )
-                val result = OpenAIProvider(backendUrl) { token }.generate(request)
+                val result = OpenAIProvider(backendUrl, 58_000) { token }.generate(request)
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
                     is AIResult.Success -> showSmartReplyOptions(result.text, result.provider, result.model, result.fallbackUsed)
@@ -1054,7 +1098,7 @@ class AIKeyboardService : InputMethodService() {
         }
         val selectedText = connection.getSelectedText(0)?.toString().orEmpty()
         if (selectedText.isNotBlank()) {
-            requestAi(selectedText, instruction, replaceBeforeCursor = false)
+            requestAi(selectedText, instruction, replaceBeforeCursor = false, readTimeoutMs = 58_000)
             return
         }
         val textBeforeCursor = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
@@ -1062,7 +1106,7 @@ class AIKeyboardService : InputMethodService() {
             Toast.makeText(this, "Type something first or select text to rewrite.", Toast.LENGTH_LONG).show()
             return
         }
-        requestAi(textBeforeCursor, instruction, replaceBeforeCursor = true)
+        requestAi(textBeforeCursor, instruction, replaceBeforeCursor = true, readTimeoutMs = 58_000)
     }
 
     private fun attachDialogToKeyboard(dialog: android.app.Dialog) {
@@ -1384,7 +1428,8 @@ class AIKeyboardService : InputMethodService() {
         prompt: String,
         instruction: String,
         replaceBeforeCursor: Boolean = false,
-        originalTextToReplace: String? = null
+        originalTextToReplace: String? = null,
+        readTimeoutMs: Int = 45_000
     ) {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val backendUrl = prefs.getString("backend_url", "").orEmpty()
@@ -1401,7 +1446,7 @@ class AIKeyboardService : InputMethodService() {
         loading.show()
         serviceScope.launch {
             try {
-                val result = OpenAIProvider(backendUrl) { token }.generate(AIRequest(prompt = prompt, instruction = instruction))
+                val result = OpenAIProvider(backendUrl, readTimeoutMs) { token }.generate(AIRequest(prompt = prompt, instruction = instruction))
                 if (loading.isShowing) loading.dismiss()
                 when (result) {
                     is AIResult.Success -> showAiResult(
@@ -1557,7 +1602,7 @@ class AIKeyboardService : InputMethodService() {
                 }
                 line.addView(button, keyParams(1f))
             }
-            if (index == 2 && !symbols) line.addView(keyButton("⌫", special = true) {
+            if (index == 2) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
             keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
