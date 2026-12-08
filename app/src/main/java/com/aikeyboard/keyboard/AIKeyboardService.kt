@@ -1643,30 +1643,94 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun speakOffline(text: String, language: String) {
+        val audioDir = File(cacheDir, "audio").apply { mkdirs() }
+        val audioFile = File(audioDir, "gyan_offline_" + System.currentTimeMillis() + ".wav")
+        val loading = ProgressDialog(this).apply {
+            setMessage("Preparing offline voice…")
+            setCancelable(false)
+        }
+        attachDialogToKeyboard(loading)
+        loading.show()
+
+        fun finishWithError(message: String) {
+            if (loading.isShowing) loading.dismiss()
+            Toast.makeText(this@AIKeyboardService, message, Toast.LENGTH_LONG).show()
+        }
+
         try {
             nativeTextToSpeech?.stop()
             nativeTextToSpeech?.shutdown()
             nativeTextToSpeech = TextToSpeech(this) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val locale = Locale.forLanguageTag(language)
-                    val availability = nativeTextToSpeech?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                    if (availability >= TextToSpeech.LANG_AVAILABLE) {
-                        nativeTextToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gyan-ai-tts")
-                    } else {
-                        nativeTextToSpeech?.setLanguage(Locale.getDefault())
-                        nativeTextToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gyan-ai-tts")
+                val engine = nativeTextToSpeech
+                if (status != TextToSpeech.SUCCESS || engine == null) {
+                    Handler(Looper.getMainLooper()).post {
+                        finishWithError("Android Text-to-Speech is not available on this device.")
+                    }
+                    return@TextToSpeech
+                }
+
+                val requestedLocale = Locale.forLanguageTag(language)
+                val availability = engine.setLanguage(requestedLocale)
+                val outputLanguage = if (availability >= TextToSpeech.LANG_AVAILABLE) {
+                    language
+                } else {
+                    engine.setLanguage(Locale.getDefault())
+                    Handler(Looper.getMainLooper()).post {
+                        Toast.makeText(
+                            this@AIKeyboardService,
+                            "Selected language voice is unavailable; using the device default voice.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    Locale.getDefault().toLanguageTag()
+                }
+
+                engine.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+
+                    override fun onDone(utteranceId: String?) {
                         Handler(Looper.getMainLooper()).post {
-                            Toast.makeText(this@AIKeyboardService, "Selected language voice is unavailable; using the device default voice.", Toast.LENGTH_LONG).show()
+                            if (loading.isShowing) loading.dismiss()
+                            if (audioFile.exists() && audioFile.length() >= 44L) {
+                                showGeneratedVoice(audioFile.readBytes(), outputLanguage)
+                            } else {
+                                Toast.makeText(
+                                    this@AIKeyboardService,
+                                    "Offline voice file could not be created.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                         }
                     }
-                } else {
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        Handler(Looper.getMainLooper()).post {
+                            finishWithError("Could not create offline voice audio.")
+                        }
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        Handler(Looper.getMainLooper()).post {
+                            finishWithError("Could not create offline voice audio.")
+                        }
+                    }
+                })
+
+                val result = engine.synthesizeToFile(
+                    text,
+                    android.os.Bundle(),
+                    audioFile,
+                    "gyan-ai-offline-" + System.currentTimeMillis()
+                )
+                if (result == TextToSpeech.ERROR) {
                     Handler(Looper.getMainLooper()).post {
-                        Toast.makeText(this@AIKeyboardService, "Android Text-to-Speech is not available on this device.", Toast.LENGTH_LONG).show()
+                        finishWithError("Could not create offline voice audio.")
                     }
                 }
             }
         } catch (_: Exception) {
-            Toast.makeText(this, "Android Text-to-Speech is not available.", Toast.LENGTH_LONG).show()
+            finishWithError("Android Text-to-Speech is not available.")
         }
     }
 
