@@ -973,34 +973,6 @@ class AIKeyboardService : InputMethodService() {
             ) && sameApp && it.isNotBlank() && age in 0L..180_000L
         }.orEmpty()
 
-        // Universal copy -> paste path: accept clipboard text only when that exact
-        // text is present immediately before the cursor (or currently selected)
-        // in this active message composer. Merely copying unrelated text is not enough.
-        if (contextText.isBlank()) {
-            try {
-                val clip = clipboardManager.primaryClip
-                val copied = if (clip != null && clip.itemCount > 0) {
-                    clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
-                } else ""
-                if (copied.isNotBlank() && copied.length <= 5000) {
-                    val beforeCursor = currentInputConnection
-                        ?.getTextBeforeCursor(5000, 0)?.toString().orEmpty()
-                    val selectedInComposer = currentInputConnection
-                        ?.getSelectedText(0)?.toString().orEmpty()
-                    fun normalize(value: String) = value.replace(Regex("\\s+"), " ").trim()
-                    val normalizedCopy = normalize(copied)
-                    if (normalizedCopy.isNotBlank() &&
-                        (normalize(beforeCursor).endsWith(normalizedCopy) ||
-                         normalize(selectedInComposer) == normalizedCopy)
-                    ) {
-                        contextText = copied
-                    }
-                }
-            } catch (_: Exception) {
-                // Clipboard access can be restricted by Android or the host app.
-            }
-        }
-
         // Consume cached selection/quoted context on every attempt so an old
         // message cannot leak into another app or conversation.
         accessPrefs.edit()
@@ -1013,7 +985,7 @@ class AIKeyboardService : InputMethodService() {
         if (contextText.isBlank()) {
             Toast.makeText(
                 this,
-                "Message ko select karo, copy karke composer mein paste karo, ya right-swipe karke quoted reply kholo.",
+                "Pehle incoming message ko highlight/select karo ya app ka swipe-to-reply gesture use karo. Phir Reply dabao. Agar app text selection share nahi karta, us app mein Smart Reply kaam nahi kar payega.",
                 Toast.LENGTH_LONG
             ).show()
             return
