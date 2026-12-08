@@ -7,8 +7,6 @@ on:
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
-  push:
-    branches: [ "fix/restore-smart-reply-and-voice-generate" ]
 
 permissions:
   actions: read
