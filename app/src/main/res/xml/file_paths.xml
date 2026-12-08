@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="generated_images" path="images/" />
     <cache-path name="pdf_exports" path="pdf/" />
+    <cache-path name="audio_exports" path="audio/" />
+    <cache-path name="compressed_images" path="compressed_images/" />
 </paths>
