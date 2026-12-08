@@ -93,6 +93,7 @@ class AIKeyboardService : InputMethodService() {
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var nativeTextToSpeech: TextToSpeech? = null
+    private var voicePlayer: MediaPlayer? = null
     private var nativeTtsReady = false
     private var pendingKeySpeech: String? = null
     private var pianoSoundPool: SoundPool? = null
@@ -237,6 +238,8 @@ class AIKeyboardService : InputMethodService() {
         spellCheckerSession?.close()
         spellCheckerSession = null
         serviceScope.cancel()
+        voicePlayer?.release()
+        voicePlayer = null
         pianoSoundPool?.release()
         pianoSoundPool = null
         pianoSoundIds.clear()
