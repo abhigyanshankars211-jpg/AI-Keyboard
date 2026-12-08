@@ -958,7 +958,10 @@ class AIKeyboardService : InputMethodService() {
         val capturedAt = accessPrefs.getLong("captured_at", 0L)
         val capturePackage = accessPrefs.getString("source_package", "").orEmpty()
         val activePackage = currentInputEditorInfo?.packageName?.toString().orEmpty()
-        val sameApp = capturePackage.isNotBlank() && activePackage.isNotBlank() &&
+        // Accessibility may omit packageName on some selection events. Accept a
+        // fresh explicit capture when either side is unavailable, but reject a
+        // definite cross-app mismatch.
+        val sameApp = capturePackage.isBlank() || activePackage.isBlank() ||
             capturePackage == activePackage
         val age = System.currentTimeMillis() - capturedAt
         var contextText = accessibilityMessage.takeIf {
