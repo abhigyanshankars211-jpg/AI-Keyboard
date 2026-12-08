@@ -6,6 +6,7 @@ import android.media.SoundPool
 import android.media.AudioAttributes
 import android.app.ProgressDialog
 import android.content.ClipboardManager
+import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import android.inputmethodservice.InputMethodService
@@ -39,6 +40,7 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.aikeyboard.PdfToolsActivity
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
