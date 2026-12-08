@@ -2038,13 +2038,14 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
             if (aiPromptInput != null) { commit("\n"); return@keyButton }
-            val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_UNSPECIFIED
-            if (action != EditorInfo.IME_ACTION_UNSPECIFIED && currentInputConnection?.performEditorAction(action) == true) return@keyButton
+            // Keep the IME visible: do not dispatch DONE/GO/SEARCH/SEND actions,
+            // because host apps commonly hide the keyboard after handling them.
             currentInputConnection?.let { connection ->
                 markSelfEdit()
                 connection.commitText("\n", 1)
                 beforeCursorWord = ""
             }
+            requestShowSelf(0)
         }, keyParams(1.3f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
