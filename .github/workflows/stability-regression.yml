@@ -2,7 +2,7 @@ name: Stability regression gate
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stability/candidate-2026-12-08" ]
   workflow_dispatch:
 
 permissions:
