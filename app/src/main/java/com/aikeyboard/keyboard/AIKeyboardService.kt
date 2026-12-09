@@ -650,7 +650,14 @@ class AIKeyboardService : InputMethodService() {
             val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
             val backendUrl = prefs.getString("backend_url", "").orEmpty()
             val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
-            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
+            if (backendUrl.isBlank()) {
+                Toast.makeText(this@AIKeyboardService, "Grammar AI unavailable: open Gyan Keyboard app and configure the AI backend.", Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
+            if (token.isBlank()) {
+                Toast.makeText(this@AIKeyboardService, "Grammar AI needs sign-in. Open Gyan Keyboard app and sign in to your account.", Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
             serviceScope.launch {
                 try {
                     val result = OpenAIProvider(backendUrl) { token }.generate(
@@ -662,6 +669,10 @@ class AIKeyboardService : InputMethodService() {
                     if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
                     val latestBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
                     if (latestBefore != before) return@launch
+                    if (result is AIResult.Failure) {
+                        Toast.makeText(this@AIKeyboardService, "Grammar AI: ${result.message}", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     if (result is AIResult.Success) {
                         val corrected = result.text.trim()
                         if (corrected.isNotBlank() && corrected != sentence) {
