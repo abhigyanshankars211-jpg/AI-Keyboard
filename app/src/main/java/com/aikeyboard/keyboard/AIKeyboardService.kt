@@ -2167,8 +2167,10 @@ class AIKeyboardService : InputMethodService() {
             markSelfEdit()
             connection.commitText(value, 1)
         }
-        if (completedWord != null) showWordMeaning(completedWord)
-        else if (value.any { it.isLetter() }) clearWordMeaning()
+        if (completedWord != null) {
+            showWordMeaning(completedWord)
+            showHinglishEnglishMeaning(completedWord)
+        } else if (value.any { it.isLetter() }) clearWordMeaning()
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
         if (value == " ") requestEnglishAutoCorrection()
@@ -2282,6 +2284,49 @@ class AIKeyboardService : InputMethodService() {
             }
             wordMeaningView?.visibility = View.VISIBLE
         }
+    }
+
+    // Separate reverse lookup: never changes the English-to-Hindi preference or cache.
+    // Curated common Hinglish terms keep this first release predictable and offline.
+    private fun showHinglishEnglishMeaning(rawWord: String) {
+        val word = rawWord.trim().lowercase(Locale.ROOT)
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("hinglish_english_meaning_enabled", false) ||
+            isSensitiveField() || wordMeaningView == null ||
+            word.length !in 2..24 || !word.all { it in 'a'..'z' }) return
+        val meanings = mapOf(
+            "pyaar" to "Love", "pyar" to "Love", "mohabbat" to "Love",
+            "sundar" to "Beautiful", "khubsurat" to "Beautiful", "khoobsurat" to "Beautiful",
+            "achha" to "Good", "acha" to "Good", "accha" to "Good",
+            "bura" to "Bad", "dost" to "Friend", "yaar" to "Friend",
+            "paani" to "Water", "pani" to "Water", "khana" to "Food",
+            "ghar" to "Home", "papa" to "Father", "pitaji" to "Father",
+            "mummy" to "Mother", "maa" to "Mother", "ma" to "Mother",
+            "bhai" to "Brother", "behen" to "Sister", "bahen" to "Sister",
+            "dhanyawad" to "Thank you", "shukriya" to "Thank you",
+            "namaste" to "Hello", "namaskar" to "Greetings", "alvida" to "Goodbye",
+            "subah" to "Morning", "shaam" to "Evening", "raat" to "Night",
+            "din" to "Day", "aaj" to "Today", "abhi" to "Now",
+            "kal" to "Yesterday", "jaldi" to "Quickly", "dheere" to "Slowly",
+            "tez" to "Fast", "thanda" to "Cold", "garam" to "Hot",
+            "pustak" to "Book", "kitab" to "Book", "kursi" to "Chair",
+            "mez" to "Table", "sadak" to "Road", "gaadi" to "Vehicle",
+            "paisa" to "Money", "kaam" to "Work", "madad" to "Help",
+            "sach" to "Truth", "jhooth" to "Lie", "khushi" to "Happiness",
+            "dukh" to "Sadness", "theek" to "Okay", "thik" to "Okay",
+            "haan" to "Yes", "han" to "Yes", "nahi" to "No", "nahin" to "No",
+            "kyun" to "Why", "kaise" to "How", "kab" to "When", "kahan" to "Where",
+            "kitna" to "How much", "bahut" to "A lot", "zyada" to "More",
+            "kam" to "Less", "sahi" to "Correct", "galat" to "Wrong"
+        )
+        val meaning = meanings[word] ?: return
+        val cache = try {
+            JSONObject(prefs.getString("word_meaning_cache_hi_en_v1", "{}").orEmpty())
+        } catch (_: Exception) { JSONObject() }
+        cache.put(word, meaning)
+        prefs.edit().putString("word_meaning_cache_hi_en_v1", cache.toString()).apply()
+        wordMeaningView?.text = "$word  •  $meaning"
+        wordMeaningView?.visibility = View.VISIBLE
     }
 
     private fun markSelfEdit() {
