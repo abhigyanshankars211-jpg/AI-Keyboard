@@ -302,6 +302,21 @@ class MainActivity : Activity() {
             }
         }
         typingCard.addView(liveMeaningSwitch)
+        typingCard.addView(label(
+            "Show one common English meaning for supported Hinglish/Roman Hindi words when completed with a space or punctuation. Uses an on-device word list and works offline; unsupported words are left unchanged.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 8))
+        val hinglishMeaningSwitch = Switch(this).apply {
+            text = "Hinglish → English Meaning"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("hinglish_english_meaning_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("hinglish_english_meaning_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Hinglish → English ON" else "Hinglish → English OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(hinglishMeaningSwitch)
         content.addView(typingCard, marginParams(bottom = 16))
 
         val buddyCard = card()
