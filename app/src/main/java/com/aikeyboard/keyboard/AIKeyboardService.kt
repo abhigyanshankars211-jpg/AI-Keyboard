@@ -1583,25 +1583,30 @@ class AIKeyboardService : InputMethodService() {
                 isClickable = true
                 setOnClickListener { action() }
             }
+        var dialog: AlertDialog? = null
         val playRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(actionButton("▶ Play / Pause") { toggleVoicePlayback(audioFile) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
-            addView(actionButton("↓ Download") { saveVoiceDownload(audioBytes) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
+            addView(actionButton("↓ Download") {
+                if (saveVoiceDownload(audioBytes)) dialog?.dismiss()
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(5), dp(3), dp(5)) })
         }
         val shareRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(actionButton("↗ Share audio") { shareVoiceAudio(audioFile) }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+            addView(actionButton("↗ Share audio") {
+                if (shareVoiceAudio(audioFile)) dialog?.dismiss()
+            }, LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
         }
         controls.addView(playRow)
         controls.addView(shareRow, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
-        val dialog = AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setTitle("Text to Voice")
             .setView(controls)
             .setNegativeButton("Close", null)
             .create()
-        attachDialogToKeyboard(dialog)
-        dialog.show()
-        applyDarkDialog(dialog)
+        attachDialogToKeyboard(dialog!!)
+        dialog!!.show()
+        applyDarkDialog(dialog!!)
     }
 
     private fun toggleVoicePlayback(file: File) {
@@ -1635,8 +1640,8 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun saveVoiceDownload(bytes: ByteArray) {
-        try {
+    private fun saveVoiceDownload(bytes: ByteArray): Boolean {
+        return try {
             val name = "GyanAI_${System.currentTimeMillis()}.wav"
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
@@ -1655,13 +1660,15 @@ class AIKeyboardService : InputMethodService() {
                 FileOutputStream(file).use { it.write(bytes) }
                 Toast.makeText(this, "Audio saved: ${file.absolutePath}", Toast.LENGTH_LONG).show()
             }
+            true
         } catch (error: Exception) {
             Toast.makeText(this, error.message ?: "Could not save audio.", Toast.LENGTH_LONG).show()
+            false
         }
     }
 
-    private fun shareVoiceAudio(file: File) {
-        try {
+    private fun shareVoiceAudio(file: File): Boolean {
+        return try {
             val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "audio/wav"
@@ -1672,8 +1679,10 @@ class AIKeyboardService : InputMethodService() {
             startActivity(android.content.Intent.createChooser(send, "Share generated voice").apply {
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             })
+            true
         } catch (error: Exception) {
             Toast.makeText(this, error.message ?: "Could not share audio.", Toast.LENGTH_LONG).show()
+            false
         }
     }
 
