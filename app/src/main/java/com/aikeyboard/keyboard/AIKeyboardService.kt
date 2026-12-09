@@ -630,10 +630,15 @@ class AIKeyboardService : InputMethodService() {
         ) return
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
-        if (before.isBlank() || before.lastOrNull() !in listOf('.', '!', '?')) return
-        val prefix = before.dropLast(1)
-        val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
-        val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
+        if (before.isBlank()) return
+        val completedText = before.trimEnd()
+        val lastChar = before.lastOrNull() ?: return
+        val endsWithPunctuation = completedText.lastOrNull() in listOf('.', '!', '?')
+        if (!lastChar.isWhitespace() && !endsWithPunctuation) return
+        val searchableText = if (endsWithPunctuation) completedText.dropLast(1) else completedText
+        val boundary = searchableText.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
+        val sentence = (searchableText.substring(boundary + 1) +
+            if (endsWithPunctuation) completedText.last() else "").trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
         val sequence = ++grammarRequestSequence
@@ -2147,7 +2152,10 @@ class AIKeyboardService : InputMethodService() {
         }
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
-        if (value == " ") requestEnglishAutoCorrection()
+        if (value == " ") {
+            requestEnglishAutoCorrection()
+            requestGrammarSuggestion()
+        }
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
         updateSuggestions()
