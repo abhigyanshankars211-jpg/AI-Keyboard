@@ -14,7 +14,8 @@ import java.util.Locale
  */
 class OfflineEnglishDictionary private constructor(
     private val root: Node,
-    val wordCount: Int
+    val wordCount: Int,
+    val dialect: Dialect
 ) {
     enum class Dialect { US, UK, BOTH }
     data class Suggestion(val word: String, val distance: Int, val frequency: Int)
@@ -98,7 +99,7 @@ class OfflineEnglishDictionary private constructor(
             value.trim().lowercase(Locale.ROOT).filter { it in 'a'..'z' }
 
         /** Build from approved bundled US+UK union asset on Dispatchers.IO. */
-        fun load(input: InputStream): OfflineEnglishDictionary {
+        fun load(input: InputStream, dialect: Dialect = Dialect.BOTH): OfflineEnglishDictionary {
             val root = Node()
             var count = 0
             BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
@@ -115,7 +116,7 @@ class OfflineEnglishDictionary private constructor(
                 }
             }
             require(count > 0) { "The offline English word list is empty." }
-            return OfflineEnglishDictionary(root, count)
+            return OfflineEnglishDictionary(root, count, dialect)
         }
     }
 }
