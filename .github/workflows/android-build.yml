@@ -62,6 +62,9 @@ jobs:
             echo "generated=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Generate bundled offline English dictionary (US + UK)
+        run: python3 scripts/build_offline_english_dictionary.py
+
       - name: Build debug and signed release APKs
         env:
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
