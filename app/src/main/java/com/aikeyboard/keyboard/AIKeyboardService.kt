@@ -2267,6 +2267,7 @@ class AIKeyboardService : InputMethodService() {
         markSelfEdit()
         connection.commitText(" ", 1)
         beforeCursorWord = ""
+        requestEnglishAutoCorrection()
         updateSuggestions()
     }
 
