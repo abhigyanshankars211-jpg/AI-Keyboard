@@ -19,7 +19,7 @@ SOURCES = [
     ),
     (
         "wordlist-en_GB-ise-2026.02.25.zip",
-        "7ddd492ebb697bd231be0c2df3343d11b90002804a0d2a0d73760085d9293ff625",
+        "7ddd492ebb697bd231be0c2df3343d11b9000284db2a0d73760085d9293ff625",
         "en_GB-ise.txt",
         "README_en_GB-ise.txt",
     ),
