@@ -67,6 +67,8 @@ class AIKeyboardService : InputMethodService() {
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
     private var spellCheckerSession: SpellCheckerSession? = null
+    // English autocorrection uses its own en-US session so it works even when the phone language is Hindi.
+    private var autoCorrectSpellCheckerSession: SpellCheckerSession? = null
     private var requestedWord: String = ""
     private var suggestionRequestSequence: Int = 0
     private val suggestionHandler = Handler(Looper.getMainLooper())
@@ -237,6 +239,9 @@ class AIKeyboardService : InputMethodService() {
         backspaceRepeatTask = null
         spellCheckerSession?.close()
         spellCheckerSession = null
+        autoCorrectSpellCheckerSession?.close()
+        autoCorrectSpellCheckerSession = null
+        pendingAutoCorrectWord = null
         serviceScope.cancel()
         voicePlayer?.release()
         voicePlayer = null
@@ -412,11 +417,7 @@ class AIKeyboardService : InputMethodService() {
                             .distinct()
                             .take(3)
                         suggestionHandler.post {
-                            val autoWord = pendingAutoCorrectWord
-                            if (autoWord != null && sequence == autoCorrectRequestSequence) {
-                                pendingAutoCorrectWord = null
-                                applyEnglishAutoCorrection(autoWord, options.firstOrNull())
-                            } else if (sequence == suggestionRequestSequence &&
+                            if (sequence == suggestionRequestSequence &&
                                 word.isNotBlank() &&
                                 word == currentWordBeforeCursor()
                             ) {
@@ -438,6 +439,40 @@ class AIKeyboardService : InputMethodService() {
             )
         } catch (_: Exception) {
             spellCheckerSession = null
+        }
+    }
+
+    private fun ensureAutoCorrectSpellCheckerSession() {
+        if (autoCorrectSpellCheckerSession != null) return
+        try {
+            val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager ?: return
+            autoCorrectSpellCheckerSession = manager.newSpellCheckerSession(
+                null,
+                Locale.US,
+                object : SpellCheckerSession.SpellCheckerSessionListener {
+                    override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
+                        val result = results.firstOrNull() ?: return
+                        val sequence = result.sequence
+                        val correction = (0 until result.suggestionsCount)
+                            .mapNotNull { result.getSuggestionAt(it) }
+                            .firstOrNull { it.isNotBlank() }
+                        suggestionHandler.post {
+                            val word = pendingAutoCorrectWord
+                            if (word != null && sequence == autoCorrectRequestSequence) {
+                                pendingAutoCorrectWord = null
+                                applyEnglishAutoCorrection(word, correction)
+                            }
+                        }
+                    }
+
+                    override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) {
+                        // Autocorrection requests one completed word at a time.
+                    }
+                },
+                true
+            )
+        } catch (_: Exception) {
+            autoCorrectSpellCheckerSession = null
         }
     }
 
@@ -557,12 +592,12 @@ class AIKeyboardService : InputMethodService() {
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
         if (word.length < 2) return
-        ensureSpellCheckerSession()
+        ensureAutoCorrectSpellCheckerSession()
+        val session = autoCorrectSpellCheckerSession ?: return
         val sequence = ++autoCorrectRequestSequence
         pendingAutoCorrectWord = word
         try {
-            spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
-                ?: run { pendingAutoCorrectWord = null }
+            session.getSuggestions(TextInfo(word, 0, sequence), 5)
         } catch (_: Exception) {
             pendingAutoCorrectWord = null
         }
