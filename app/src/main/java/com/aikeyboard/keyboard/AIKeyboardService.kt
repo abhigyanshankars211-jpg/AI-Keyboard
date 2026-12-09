@@ -2187,6 +2187,32 @@ class AIKeyboardService : InputMethodService() {
         wordMeaningView?.text = ""
     }
 
+    private fun formatWordMeaning(word: String, meaning: String): String {
+        val hindiMeaning = meaning.trim()
+        val romanMeaning = if (
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+            hindiMeaning.any { it in '\u0900'..'\u097F' }
+        ) {
+            try {
+                android.icu.text.Transliterator
+                    .getInstance("Devanagari-Latin; Latin-ASCII")
+                    .transliterate(hindiMeaning)
+                    .trim()
+            } catch (_: Exception) {
+                ""
+            }
+        } else {
+            ""
+        }
+        val bilingualMeaning = if (romanMeaning.isNotBlank() &&
+            !romanMeaning.equals(hindiMeaning, ignoreCase = true)
+        ) {
+            "$hindiMeaning ($romanMeaning)"
+        } else {
+            hindiMeaning
+        }
+        return "$word  •  $bilingualMeaning"
+    }
     private fun showWordMeaning(rawWord: String) {
         val word = rawWord.trim()
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
@@ -2202,7 +2228,7 @@ class AIKeyboardService : InputMethodService() {
         val cache = prefs.getString("word_meaning_cache_en_hi", "{}").orEmpty()
         val cached = try { JSONObject(cache).optString(word.lowercase(Locale.ROOT), "") } catch (_: Exception) { "" }
         if (cached.isNotBlank()) {
-            wordMeaningView?.text = "$word  •  $cached"
+            wordMeaningView?.text = formatWordMeaning(word, cached)
             wordMeaningView?.visibility = View.VISIBLE
             return
         }
@@ -2238,9 +2264,9 @@ class AIKeyboardService : InputMethodService() {
                 val keys = entries.keys().asSequence().toList()
                 if (keys.size > 2000) keys.take(keys.size - 2000).forEach { entries.remove(it) }
                 latest.edit().putString("word_meaning_cache_en_hi", entries.toString()).apply()
-                wordMeaningView?.text = "$word  •  $meaning"
+                wordMeaningView?.text = formatWordMeaning(word, meaning)
             } else {
-                wordMeaningView?.text = "$word  •  Meaning not available offline"
+                wordMeaningView?.text = "$word  •  Meaning unavailable • connect once to fetch"
             }
             wordMeaningView?.visibility = View.VISIBLE
         }
