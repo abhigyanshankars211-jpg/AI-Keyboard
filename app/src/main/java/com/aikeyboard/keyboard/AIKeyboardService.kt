@@ -630,10 +630,15 @@ class AIKeyboardService : InputMethodService() {
         ) return
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
-        if (before.isBlank() || before.lastOrNull() !in listOf('.', '!', '?')) return
-        val prefix = before.dropLast(1)
-        val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
-        val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
+        if (before.isBlank()) return
+        val completedText = before.trimEnd()
+        val lastChar = before.lastOrNull() ?: return
+        val endsWithPunctuation = completedText.lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true
+        if (!lastChar.isWhitespace() && !endsWithPunctuation) return
+        val searchableText = if (endsWithPunctuation) completedText.dropLast(1) else completedText
+        val boundary = searchableText.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
+        val sentence = (searchableText.substring(boundary + 1) +
+            if (endsWithPunctuation) completedText.last() else "").trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
         val sequence = ++grammarRequestSequence
@@ -645,7 +650,14 @@ class AIKeyboardService : InputMethodService() {
             val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
             val backendUrl = prefs.getString("backend_url", "").orEmpty()
             val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
-            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
+            if (backendUrl.isBlank()) {
+                Toast.makeText(this@AIKeyboardService, "Grammar AI unavailable: open Gyan Keyboard app and configure the AI backend.", Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
+            if (token.isBlank()) {
+                Toast.makeText(this@AIKeyboardService, "Grammar AI needs sign-in. Open Gyan Keyboard app and sign in to your account.", Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
             serviceScope.launch {
                 try {
                     val result = OpenAIProvider(backendUrl) { token }.generate(
@@ -657,6 +669,10 @@ class AIKeyboardService : InputMethodService() {
                     if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
                     val latestBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
                     if (latestBefore != before) return@launch
+                    if (result is AIResult.Failure) {
+                        Toast.makeText(this@AIKeyboardService, "Grammar AI: ${result.message}", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     if (result is AIResult.Success) {
                         val corrected = result.text.trim()
                         if (corrected.isNotBlank() && corrected != sentence) {
@@ -2147,7 +2163,10 @@ class AIKeyboardService : InputMethodService() {
         }
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
-        if (value == " ") requestEnglishAutoCorrection()
+        if (value == " ") {
+            requestEnglishAutoCorrection()
+            requestGrammarSuggestion()
+        }
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
         updateSuggestions()
@@ -2268,6 +2287,7 @@ class AIKeyboardService : InputMethodService() {
         connection.commitText(" ", 1)
         beforeCursorWord = ""
         requestEnglishAutoCorrection()
+        requestGrammarSuggestion()
         updateSuggestions()
     }
 
