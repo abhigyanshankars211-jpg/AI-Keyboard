@@ -2338,21 +2338,27 @@ class AIKeyboardService : InputMethodService() {
         isClickable = true
         isFocusable = false
         isHapticFeedbackEnabled = true
-        var gestureUndo: (() -> Unit)? = null
         var activeFlashColor = normalBackgroundColor
         val cancelSlop = dp(10).toFloat()
+
         setOnTouchListener { view, event ->
             fun releasedInside(): Boolean =
                 event.x >= -cancelSlop && event.y >= -cancelSlop &&
                     event.x < view.width + cancelSlop && event.y < view.height + cancelSlop
+
             fun releaseVisual() {
                 view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(40).start()
-                background = normalBackground
+                if (isSoftRainbowEnabled()) {
+                    animateKeyBackground(view, activeFlashColor, normalBackgroundColor, 130)
+                } else {
+                    view.background = normalBackground
+                }
             }
+
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.animate().cancel()
-                    view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.92f).setDuration(16).start()
+                    view.animate().scaleX(0.97f).scaleY(0.97f).alpha(0.94f).setDuration(35).start()
                     if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
                     if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakPressedKey(label)
                     if (isSoftRainbowEnabled()) {
@@ -2360,46 +2366,39 @@ class AIKeyboardService : InputMethodService() {
                         softRainbowColorIndex++
                         (view.background as? GradientDrawable)?.setColor(activeFlashColor)
                     } else {
-                        background = pressedBackground
+                        view.background = pressedBackground
                     }
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     if (label == "⌫") {
                         deleteBackward()
                         startBackspaceRepeat()
-                        return@setOnTouchListener true
                     }
-                    if (fastCommit) {
-                        // Character lands on finger-down. Sliding off still cancels it on release.
-                        playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                        action()
-                        gestureUndo = pendingGestureUndo
-                        pendingGestureUndo = null
-                        return@setOnTouchListener true
-                    }
+                    true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (isSoftRainbowEnabled()) {
-                        view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(40).start()
-                        animateKeyBackground(view, activeFlashColor, normalBackgroundColor, 130)
-                    } else {
-                        releaseVisual()
-                    }
+
+                MotionEvent.ACTION_UP -> {
+                    releaseVisual()
                     if (label == "⌫") {
                         stopBackspaceRepeat()
-                        return@setOnTouchListener true
+                    } else if (releasedInside()) {
+                        // Commit on release, not finger-down. This avoids inserting a character
+                        // that must later be undone when the finger slides off the key.
+                        if (fastCommit) playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                        action()
+                        pendingGestureUndo = null
                     }
-                    if (fastCommit) {
-                        if (event.actionMasked == MotionEvent.ACTION_CANCEL || !releasedInside()) {
-                            gestureUndo?.invoke()
-                        }
-                        gestureUndo = null
-                        return@setOnTouchListener true
-                    }
+                    true
                 }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    releaseVisual()
+                    if (label == "⌫") stopBackspaceRepeat()
+                    true
+                }
+
+                else -> true
             }
-            label == "⌫"
         }
-        if (label != "⌫" && !fastCommit) setOnClickListener { action() }
     }
 
     private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
