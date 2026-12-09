@@ -22,7 +22,11 @@ class OfflineEnglishDictionaryTest {
         }
     }
 
-    @Test fun defaultDialectIsBoth() {\n        assertEquals(OfflineEnglishDictionary.Dialect.BOTH, dictionary().dialect)\n    }\n\n    @Test fun exactWordsAreNeverAutoCorrected() {
+    @Test fun defaultDialectIsBoth() {
+        assertEquals(OfflineEnglishDictionary.Dialect.BOTH, dictionary().dialect)
+    }
+
+    @Test fun exactWordsAreNeverAutoCorrected() {
         val d = dictionary()
         assertNull(d.highConfidenceAutoCorrection("color"))
         assertNull(d.highConfidenceAutoCorrection("colour"))
