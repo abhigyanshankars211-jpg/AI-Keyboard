@@ -95,6 +95,7 @@ class AIKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        EnglishDictionary.preload(this)
         initializePianoSounds()
     }
 
@@ -356,8 +357,18 @@ class AIKeyboardService : InputMethodService() {
                                 word.isNotBlank() &&
                                 word == currentWordBeforeCursor()
                             ) {
-                                if (getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                                        .getBoolean("spelling_yellow_highlight_enabled", true)) {
+                                val yellow = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                                    .getBoolean("spelling_yellow_highlight_enabled", true)
+                                // Local dictionary only fills this strip. It does not autocorrect.
+                                if (EnglishDictionary.ready() && EnglishDictionary.contains(word)) {
+                                    showSuggestionOptions(emptyList())
+                                } else if (EnglishDictionary.ready()) {
+                                    val limit = if (yellow) 2 else 3
+                                    val merged = (EnglishDictionary.corrections(word, limit) + options)
+                                        .distinct()
+                                        .take(limit)
+                                    if (yellow) showSpellingOptions(word, merged) else showSuggestionOptions(merged)
+                                } else if (yellow) {
                                     showSpellingOptions(word, options)
                                 } else {
                                     showSuggestionOptions(options)
@@ -419,14 +430,29 @@ class AIKeyboardService : InputMethodService() {
                 return@Runnable
             }
             requestedWord = live
+            if (EnglishDictionary.ready()) {
+                if (EnglishDictionary.contains(live)) {
+                    showSuggestionOptions(emptyList())
+                } else {
+                    val yellow = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                        .getBoolean("spelling_yellow_highlight_enabled", true)
+                    val limit = if (yellow) 2 else 3
+                    val local = EnglishDictionary.corrections(live, limit)
+                    if (local.isNotEmpty()) {
+                        if (yellow) showSpellingOptions(live, local) else showSuggestionOptions(local)
+                    }
+                }
+            }
             ensureSpellCheckerSession()
             try {
-                spellCheckerSession?.getSuggestions(
+                val session = spellCheckerSession
+                if (session == null) return@Runnable
+                session.getSuggestions(
                     TextInfo(live, 0, requestSequence),
                     3
                 )
             } catch (_: Exception) {
-                showSuggestionOptions(emptyList())
+                if (!EnglishDictionary.ready()) showSuggestionOptions(emptyList())
             }
         }
         pendingSuggestionRequest = request
