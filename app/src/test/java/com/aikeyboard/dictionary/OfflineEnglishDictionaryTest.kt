@@ -10,7 +10,7 @@ class OfflineEnglishDictionaryTest {
     private fun dictionary(): OfflineEnglishDictionary {
         val words = listOf(
             "color", "colour", "center", "centre", "organize", "organise",
-            "school", "scroll", "the", "friend", "from", "form"
+            "school", "the", "trend", "friend", "from", "form"
         ).joinToString("\n")
         return OfflineEnglishDictionary.load(ByteArrayInputStream(words.toByteArray(Charsets.UTF_8)))
     }
@@ -40,6 +40,7 @@ class OfflineEnglishDictionaryTest {
         val d = dictionary()
         assertNull(d.highConfidenceAutoCorrection("the"))
         assertNull(d.highConfidenceAutoCorrection("form"))
+        assertNull(d.highConfidenceAutoCorrection("frend"))
     }
 
     @Test fun mixedCaseTokensAreLeftUntouched() {
