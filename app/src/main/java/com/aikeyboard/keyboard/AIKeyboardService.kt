@@ -2241,8 +2241,8 @@ class AIKeyboardService : InputMethodService() {
                     val url = URL("https://api.mymemory.translated.net/get?q=$query&langpair=en%7Chi")
                     val connection = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
-                        connectTimeout = 4500
-                        readTimeout = 4500
+                        connectTimeout = 12000
+                        readTimeout = 12000
                         setRequestProperty("Accept", "application/json")
                     }
                     try {
