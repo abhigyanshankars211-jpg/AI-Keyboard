@@ -2346,13 +2346,12 @@ class AIKeyboardService : InputMethodService() {
                 event.x >= -cancelSlop && event.y >= -cancelSlop &&
                     event.x < view.width + cancelSlop && event.y < view.height + cancelSlop
             fun releaseVisual() {
-                view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(40).start()
+                // Keep key feedback immediate; avoid starting a new property animation
+                // for every keystroke on the main/UI thread.
                 background = normalBackground
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.animate().cancel()
-                    view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.92f).setDuration(16).start()
                     if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
                     if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakPressedKey(label)
                     if (isSoftRainbowEnabled()) {
@@ -2379,8 +2378,9 @@ class AIKeyboardService : InputMethodService() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (isSoftRainbowEnabled()) {
-                        view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(40).start()
-                        animateKeyBackground(view, activeFlashColor, normalBackgroundColor, 130)
+                        // Restore the key color directly instead of allocating an animator
+                        // on every release; the soft-rainbow press flash remains intact.
+                        (view.background as? GradientDrawable)?.setColor(normalBackgroundColor)
                     } else {
                         releaseVisual()
                     }
