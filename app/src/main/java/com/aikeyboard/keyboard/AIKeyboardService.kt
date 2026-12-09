@@ -2250,10 +2250,10 @@ class AIKeyboardService : InputMethodService() {
                         val body = connection.inputStream.bufferedReader().use { it.readText() }
                         val translated = JSONObject(body).optJSONObject("responseData")
                             ?.optString("translatedText")
-                            ?.replace("&quot;", "\\\"")?.replace("&#39;", "'")
+                            ?.replace("&quot;", "\"")?.replace("&#39;", "'")
                             ?.trim()
                         val hasHindiScript = translated?.any { it in '\u0900'..'\u097F' } == true
-                        val translatedWordCount = translated?.split(Regex("\\\\s+"))
+                        val translatedWordCount = translated?.split(Regex("\\s+"))
                             ?.count { it.isNotBlank() } ?: 0
                         translated?.takeIf {
                             it.isNotBlank() &&
