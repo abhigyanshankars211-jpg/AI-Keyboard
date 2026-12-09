@@ -287,6 +287,21 @@ class MainActivity : Activity() {
             }
         }
         typingCard.addView(autoCorrectSwitch)
+        typingCard.addView(label(
+            "Show an English word's Hindi meaning with Roman Hindi pronunciation when you finish it with a space or punctuation. First-time meanings are fetched online and saved on this device for future offline use. Only completed words without a saved meaning are sent to the translation service; disabled in password fields.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 8))
+        val liveMeaningSwitch = Switch(this).apply {
+            text = "Live Word Meaning (Offline Saved)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("live_word_meaning_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("live_word_meaning_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Live Word Meaning ON" else "Live Word Meaning OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(liveMeaningSwitch)
         content.addView(typingCard, marginParams(bottom = 16))
 
         val buddyCard = card()
