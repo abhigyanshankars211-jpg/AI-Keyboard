@@ -2225,7 +2225,7 @@ class AIKeyboardService : InputMethodService() {
             return
         }
         val sequence = ++meaningRequestSequence
-        val cache = prefs.getString("word_meaning_cache_en_hi", "{}").orEmpty()
+        val cache = prefs.getString("word_meaning_cache_en_hi_v2", "{}").orEmpty()
         val cached = try { JSONObject(cache).optString(word.lowercase(Locale.ROOT), "") } catch (_: Exception) { "" }
         if (cached.isNotBlank()) {
             wordMeaningView?.text = formatWordMeaning(word, cached)
@@ -2248,9 +2248,21 @@ class AIKeyboardService : InputMethodService() {
                     try {
                         if (connection.responseCode !in 200..299) return@withContext null
                         val body = connection.inputStream.bufferedReader().use { it.readText() }
-                        JSONObject(body).optJSONObject("responseData")?.optString("translatedText")
-                            ?.replace("&quot;", "\"")?.replace("&#39;", "'")
-                            ?.takeIf { it.isNotBlank() && !it.equals(word, true) }
+                        val translated = JSONObject(body).optJSONObject("responseData")
+                            ?.optString("translatedText")
+                            ?.replace("&quot;", "\\\"")?.replace("&#39;", "'")
+                            ?.trim()
+                        val hasHindiScript = translated?.any { it in '\u0900'..'\u097F' } == true
+                        val translatedWordCount = translated?.split(Regex("\\\\s+"))
+                            ?.count { it.isNotBlank() } ?: 0
+                        translated?.takeIf {
+                            it.isNotBlank() &&
+                                !it.equals(word, true) &&
+                                hasHindiScript &&
+                                translatedWordCount in 1..4 &&
+                                it.length <= 48 &&
+                                it.none { ch -> ch in ".!?;:" }
+                        }
                     } finally {
                         connection.disconnect()
                     }
@@ -2259,14 +2271,14 @@ class AIKeyboardService : InputMethodService() {
             if (sequence != meaningRequestSequence || isSensitiveField()) return@launch
             if (!meaning.isNullOrBlank()) {
                 val latest = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                val entries = try { JSONObject(latest.getString("word_meaning_cache_en_hi", "{}").orEmpty()) } catch (_: Exception) { JSONObject() }
+                val entries = try { JSONObject(latest.getString("word_meaning_cache_en_hi_v2", "{}").orEmpty()) } catch (_: Exception) { JSONObject() }
                 entries.put(word.lowercase(Locale.ROOT), meaning)
                 val keys = entries.keys().asSequence().toList()
                 if (keys.size > 2000) keys.take(keys.size - 2000).forEach { entries.remove(it) }
-                latest.edit().putString("word_meaning_cache_en_hi", entries.toString()).apply()
+                latest.edit().putString("word_meaning_cache_en_hi_v2", entries.toString()).apply()
                 wordMeaningView?.text = formatWordMeaning(word, meaning)
             } else {
-                wordMeaningView?.text = "$word  •  Meaning unavailable • connect once to fetch"
+                wordMeaningView?.text = "$word  •  Meaning unavailable • try again later"
             }
             wordMeaningView?.visibility = View.VISIBLE
         }
