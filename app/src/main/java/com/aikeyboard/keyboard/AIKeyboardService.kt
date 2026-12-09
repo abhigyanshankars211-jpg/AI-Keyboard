@@ -63,7 +63,6 @@ class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var softRainbowColorIndex = 0
     private var symbols = false
-    private var symbolsPage = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
@@ -597,7 +596,9 @@ class AIKeyboardService : InputMethodService() {
         val session = autoCorrectSpellCheckerSession ?: return
         val sequence = ++autoCorrectRequestSequence
         pendingAutoCorrectWord = word
-        try {            session.getSuggestions(TextInfo(word, 0, sequence), 5)        } catch (_: Exception) {
+        try {
+            session.getSuggestions(TextInfo(word, 0, sequence), 5)
+        } catch (_: Exception) {
             pendingAutoCorrectWord = null
         }
     }
@@ -1196,7 +1197,9 @@ class AIKeyboardService : InputMethodService() {
                 val item = (convertView as? TextView) ?: TextView(this@AIKeyboardService)
                 item.text = getItem(position)
                 item.textSize = 17f
-                item.setTextColor(Color.WHITE)                item.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)                item.gravity = Gravity.CENTER_VERTICAL
+                item.setTextColor(Color.WHITE)
+                item.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                item.gravity = Gravity.CENTER_VERTICAL
                 item.setPadding(dp(24), dp(14), dp(20), dp(14))
                 item.minHeight = dp(54)
                 item.setBackgroundColor(Color.rgb(18, 18, 18))
@@ -1794,8 +1797,10 @@ class AIKeyboardService : InputMethodService() {
     private fun showGeneratedImage(generated: com.aikeyboard.ai.GeneratedImage) {
         val preview = ImageView(this).apply {
             adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER            minimumHeight = dp(220)
-            setBackgroundColor(Color.rgb(24, 24, 24))        }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            minimumHeight = dp(220)
+            setBackgroundColor(Color.rgb(24, 24, 24))
+        }
         var readyBitmap: android.graphics.Bitmap? = null
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2077,8 +2082,6 @@ class AIKeyboardService : InputMethodService() {
                 keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
             }
         } else {
-            // Gboard-style standard number/symbol page. Labels and committed
-            // characters intentionally match one another.
             val rows = if (!symbolsPage) {
                 listOf("1234567890", "@#\$_&-+()/", "*\"':;!?")
             } else {
@@ -2097,9 +2100,7 @@ class AIKeyboardService : InputMethodService() {
                 }
                 row.forEach { character ->
                     val value = character.toString()
-                    line.addView(keyButton(value, fastCommit = true) {
-                        commit(value)
-                    }, keyParams(1f))
+                    line.addView(keyButton(value, fastCommit = true) { commit(value) }, keyParams(1f))
                 }
                 if (index == 2) line.addView(keyButton("⌫", special = true) {
                     deleteBackward()
@@ -2127,15 +2128,10 @@ class AIKeyboardService : InputMethodService() {
         } else {
             bottom.addView(keyButton("☺", fastCommit = true) { commit("😊") }, keyParams(0.95f))
         }
-        bottom.addView(keyButton("", fastCommit = true) {
-            // Route space to the prompt editor while Ask AI is open.
-            commit(" ")
-        }, keyParams(4.1f))
+        bottom.addView(keyButton("", fastCommit = true) { commit(" ") }, keyParams(4.1f))
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
             if (aiPromptInput != null) { commit("\n"); return@keyButton }
-            // Keep the IME visible: do not dispatch DONE/GO/SEARCH/SEND actions,
-            // because host apps commonly hide the keyboard after handling them.
             currentInputConnection?.let { connection ->
                 markSelfEdit()
                 connection.commitText("\n", 1)
@@ -2395,3 +2391,29 @@ class AIKeyboardService : InputMethodService() {
                         if (event.actionMasked == MotionEvent.ACTION_CANCEL || !releasedInside()) {
                             gestureUndo?.invoke()
                         }
+                        gestureUndo = null
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            label == "⌫"
+        }
+        if (label != "⌫" && !fastCommit) setOnClickListener { action() }
+    }
+
+    private fun roundedKey(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
+        // Keep gaps small so each key gets a larger touch target.
+        setMargins(dp(1), dp(2), dp(1), dp(2))
+    }
+
+    private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
+        setMargins(dp(3), dp(1), dp(3), dp(1))
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+}
