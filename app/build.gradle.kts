@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "com.aikeyboard"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.aikeyboard"
         minSdk = 23
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         val firebaseApiKey = System.getenv("FIREBASE_WEB_API_KEY") ?: ""
