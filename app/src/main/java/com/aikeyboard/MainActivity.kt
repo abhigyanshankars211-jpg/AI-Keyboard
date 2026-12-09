@@ -236,7 +236,7 @@ class MainActivity : Activity() {
         }
         typingCard.addView(numberVoiceSwitch)
         typingCard.addView(label(
-            "When enabled, Gyan AI checks a completed sentence after you type . ! or ?. The sentence is sent to your configured AI service only while this option is ON. Suggestions never replace your text unless you tap them. Disabled in password and other sensitive fields.",
+            "When enabled, Gyan AI checks a phrase of 3 or more words after you pause or type sentence punctuation. The phrase is sent to your configured AI service only while this option is ON. Suggestions never replace your text unless you tap them. Disabled in password and other sensitive fields.",
             13f, textMuted, false
         ), marginParams(top = 14, bottom = 10))
         val grammarSwitch = Switch(this).apply {
