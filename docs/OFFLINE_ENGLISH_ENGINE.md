@@ -19,8 +19,10 @@ The English Speller Database release dated 2026-02-25 publishes separate en_US a
 
 The upstream README grants permission to use, copy, modify, distribute and sell SCOWLv2 or word lists created from it, provided the copyright notice appears in all copies and both copyright and permission notices appear in supporting documentation. Preserve complete upstream notices with the app. The list is supplied without warranty. Review all component notices from the exact archives before shipping.
 
-## Asset still required
-Add `app/src/main/assets/english_words_both.txt` by combining the official regular `wordlist-en_US-2026.02.25.zip` and `wordlist-en_GB-ise-2026.02.25.zip` (or en_GB-ize if that spelling convention is selected), deduplicating words, and retaining upstream notice files. This PR does not yet contain the dataset, so it is not yet a complete usable offline dictionary.
+## Bundled asset generation
+The two supplied regular archives were inspected and matched the pinned ESDB 2026.02.25 files. The US archive contains 99,619 normalized unique entries and the GB-ise archive 99,272; their union contains **102,492 unique normalized words** (the normalization is lowercase ASCII letters only, matching this prototype's trie tokenizer).
+
+`scripts/build_offline_english_dictionary.py` downloads those exact two release archives at build time, verifies their SHA-256 checksums, merges and deduplicates the word lists, and generates `app/src/main/assets/english_words_both.txt`. It also embeds both complete upstream README notices in `app/src/main/assets/THIRD_PARTY_NOTICES_ESDB.txt`. The Android CI runs this generator before Gradle tests/builds, so the generated dictionary is packaged in the APK without committing a large generated text file.
 
 Do not use the `-large` archives initially: upstream warns that they include uncommon words and may contain misspelled or invalid entries, which can create false AutoCorrect results.
 
