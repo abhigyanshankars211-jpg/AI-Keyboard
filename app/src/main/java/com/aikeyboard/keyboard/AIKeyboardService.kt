@@ -63,6 +63,7 @@ class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var softRainbowColorIndex = 0
     private var symbols = false
+    private var symbolsPage = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private val suggestionViews = mutableListOf<TextView>()
