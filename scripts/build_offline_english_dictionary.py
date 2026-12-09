@@ -13,7 +13,7 @@ RELEASE = "2026.02.25"
 SOURCES = [
     (
         "wordlist-en_US-2026.02.25.zip",
-        "caeb6ee6a38e98ccbd6e5c717889a1bab68073dcba8a9c0ca6570641926913e9",
+        "caeb6ee8a38e98ccbd6e5c717889a1bab68073dcba8a9c0ca6570641926913e9",
         "en_US.txt",
         "README_en_US.txt",
     ),
