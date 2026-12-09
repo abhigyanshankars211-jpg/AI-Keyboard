@@ -57,7 +57,8 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        val selectionEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         val buddyUiEvent = event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -140,24 +141,31 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
             }
 
             val selectedText = if (messageLongPress) {
-                // WhatsApp's message-bubble selection is a long-click, not a
-                // text-range selection. Use only text exposed by that exact node.
-                source?.text?.toString().orEmpty()
-                    .ifBlank { source?.contentDescription?.toString().orEmpty() }
+                // Some apps expose the pressed bubble as a wrapper node. Read only
+                // that node and its bounded descendants, never its parents/siblings.
+                val pressedNodeText = mutableListOf<String>()
+                source?.let { collectLongPressedNodeText(it, pressedNodeText) }
+                (pressedNodeText.maxByOrNull { it.length }
+                    ?: source?.text?.toString()
+                    ?: source?.contentDescription?.toString().orEmpty())
                     .replace(Regex("\\s+"), " ")
                     .trim()
                     .take(5000)
             } else {
                 val eventText = event.text.joinToString(" ").trim()
                 val nodeText = source?.text?.toString().orEmpty()
-                val startIndex = event.fromIndex.takeIf { it >= 0 }
+                val rawStart = event.fromIndex.takeIf { it >= 0 }
                     ?: source?.textSelectionStart ?: -1
-                val endIndex = event.toIndex.takeIf { it >= 0 }
+                val rawEnd = event.toIndex.takeIf { it >= 0 }
                     ?: source?.textSelectionEnd ?: -1
-                val selectedRange = if (startIndex >= 0 && endIndex > startIndex &&
-                    endIndex <= nodeText.length
+                // Android can report a reversed range when the user drags the
+                // selection handles in the opposite direction.
+                val startIndex = minOf(rawStart, rawEnd)
+                val endIndex = maxOf(rawStart, rawEnd)
+                val selectedRange = if (rawStart >= 0 && rawEnd >= 0 &&
+                    startIndex < endIndex && endIndex <= nodeText.length
                 ) nodeText.substring(startIndex, endIndex).trim() else ""
-                selectedRange.ifBlank { eventText }
+                (selectedRange.ifBlank { eventText })
                     .replace(Regex("\\s+"), " ")
                     .trim()
                     .take(5000)

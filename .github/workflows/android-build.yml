@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [ "fix/universal-smart-reply-context", "fix/restore-voice-controls", "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation" ]
+    branches: [ "fix/universal-smart-reply-context", "fix/restore-voice-controls", "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation", "fix/keep-keyboard-open-on-enter-candidate" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stability/candidate-2026-12-08" ]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.11.1"
 
       - name: Restore original release signing key
         env:
@@ -70,7 +70,10 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-        run: gradle assembleDebug assembleRelease
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0"
+          gradle assembleDebug assembleRelease bundleRelease
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -104,3 +107,11 @@ jobs:
 # Trigger Android CI for universal Smart Reply context support.
 
 # Rebuild after Smart Reply capture-type gate fix.
+
+      - name: Upload signed release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-keyboard-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
