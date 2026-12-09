@@ -633,7 +633,7 @@ class AIKeyboardService : InputMethodService() {
         if (before.isBlank()) return
         val completedText = before.trimEnd()
         val lastChar = before.lastOrNull() ?: return
-        val endsWithPunctuation = completedText.lastOrNull() in listOf('.', '!', '?')
+        val endsWithPunctuation = completedText.lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true
         if (!lastChar.isWhitespace() && !endsWithPunctuation) return
         val searchableText = if (endsWithPunctuation) completedText.dropLast(1) else completedText
         val boundary = searchableText.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
