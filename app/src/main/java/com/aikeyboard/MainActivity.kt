@@ -288,7 +288,7 @@ class MainActivity : Activity() {
         }
         typingCard.addView(autoCorrectSwitch)
         typingCard.addView(label(
-            "Show an English word's Hindi meaning when you finish it with a space or punctuation. First-time meanings are fetched online and saved on this device for future offline use. Only completed words without a saved meaning are sent to the translation service; disabled in password fields.",
+            "Show an English word's Hindi meaning with Roman Hindi pronunciation when you finish it with a space or punctuation. First-time meanings are fetched online and saved on this device for future offline use. Only completed words without a saved meaning are sent to the translation service; disabled in password fields.",
             13f, textMuted, false
         ), marginParams(top = 14, bottom = 8))
         val liveMeaningSwitch = Switch(this).apply {
