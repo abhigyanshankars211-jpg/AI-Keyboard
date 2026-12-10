@@ -71,6 +71,7 @@ class AIKeyboardService : InputMethodService() {
     private lateinit var suggestionContainer: LinearLayout
     private var wordMeaningView: TextView? = null
     private var meaningRequestSequence: Int = 0
+    private var sentenceMeaningRequestSequence: Int = 0
     private val suggestionViews = mutableListOf<TextView>()
     private var spellCheckerSession: SpellCheckerSession? = null
     // English autocorrection uses its own en-US session so it works even when the phone language is Hindi.
@@ -858,6 +859,13 @@ class AIKeyboardService : InputMethodService() {
                 }
             },
             "🔊  Voice Generate" to { showTextToVoicePrompt() }
+            ,
+            "🌐  Sentence Meaning: " + (getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE).getBoolean("sentence_meaning_enabled", false).let { if (it) "ON" else "OFF" }) to {
+                val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                val enabled = !prefs.getBoolean("sentence_meaning_enabled", false)
+                prefs.edit().putBoolean("sentence_meaning_enabled", enabled).apply()
+                Toast.makeText(this@AIKeyboardService, "Sentence Meaning " + if (enabled) "ON" else "OFF", Toast.LENGTH_SHORT).show()
+            }
         )
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2123,14 +2131,32 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
             if (aiPromptInput != null) { commit("\n"); return@keyButton }
-            // Keep the IME visible: do not dispatch DONE/GO/SEARCH/SEND actions,
-            // because host apps commonly hide the keyboard after handling them.
-            currentInputConnection?.let { connection ->
-                markSelfEdit()
-                connection.commitText("\n", 1)
-                beforeCursorWord = ""
+            val connection = currentInputConnection ?: return@keyButton
+            val editor = currentInputEditorInfo
+            val inputType = editor?.inputType ?: 0
+            val action = (editor?.imeOptions ?: EditorInfo.IME_ACTION_UNSPECIFIED) and
+                EditorInfo.IME_MASK_ACTION
+            val isMultiline = (inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+            val isAction = action != EditorInfo.IME_ACTION_UNSPECIFIED &&
+                action != EditorInfo.IME_ACTION_NONE
+            when {
+                // Dispatch the action requested by the host app (Search, Go, Send, Done, etc.).
+                isAction -> connection.performEditorAction(action)
+                isMultiline -> {
+                    markSelfEdit()
+                    connection.commitText("\n", 1)
+                    beforeCursorWord = ""
+                }
+                else -> {
+                    // Fallback for fields that do not advertise an editor action.
+                    connection.sendKeyEvent(android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER
+                    ))
+                    connection.sendKeyEvent(android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER
+                    ))
+                }
             }
-            requestShowSelf(0)
         }, keyParams(1.3f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
@@ -2168,18 +2194,130 @@ class AIKeyboardService : InputMethodService() {
             connection.commitText(value, 1)
         }
         if (completedWord != null) {
-            showWordMeaning(completedWord)
-            showHinglishEnglishMeaning(completedWord)
+            // Prefer an exact curated Hinglish -> English match. Do not start the
+            // English -> Hindi network lookup for the same word, or its late
+            // response can overwrite the correct local meaning.
+            if (!showHinglishEnglishMeaning(completedWord)) {
+                showWordMeaning(completedWord)
+            }
         } else if (value.any { it.isLetter() }) clearWordMeaning()
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
         if (value == " ") requestEnglishAutoCorrection()
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
+        if (value in listOf(".", "!", "?")) showSentenceMeaningForCompletedSentence()
         updateSuggestions()
         if (shifted) {
             shifted = false
             applyShiftLabels()
+        }
+    }
+
+    private fun showSentenceMeaningForCompletedSentence() {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("sentence_meaning_enabled", false) || isSensitiveField()) return
+        val connection = currentInputConnection ?: return
+        val before = try { connection.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return }
+        val end = before.length
+        val boundary = before.dropLast(1).indexOfLast { it in ".!?\n" } + 1
+        val sentence = before.substring(boundary, end).trim()
+        if (sentence.length !in 3..500 || sentence.count { it.isLetter() } < 3) return
+        val sequence = ++sentenceMeaningRequestSequence
+        val containsHindiScript = sentence.any { it in '\u0900'..'\u097F' }
+        val romanHindiWords = setOf("mujhe","tum","tumhari","tumhara","bahut","bohot","yaad","aa","rahi","raha","hai","ho","hain","mera","meri","main","kya","kaise","kyun","nahi","nahin","acha","achha","pyaar","pyar","aap","ka","ki","ke","se","ko","par","aur")
+        val tokens = sentence.lowercase(Locale.ROOT).split(Regex("[^a-z]+")).filter { it.isNotBlank() }
+        val isRomanHindi = !containsHindiScript && tokens.count { it in romanHindiWords } >= 2
+        val languagePair = if (containsHindiScript || isRomanHindi) "hi|en" else "en|hi"
+        val direction = if (languagePair == "hi|en") "English meaning" else "Hindi meaning"
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val originalLabel = TextView(this).apply {
+            text = "Original sentence"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+        }
+        val originalText = TextView(this).apply {
+            text = sentence
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        val meaningLabel = TextView(this).apply {
+            text = direction
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+        }
+        val meaningText = TextView(this).apply {
+            text = "Meaning loading…"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        container.addView(originalLabel)
+        container.addView(originalText)
+        container.addView(meaningLabel)
+        container.addView(meaningText)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Sentence Meaning")
+            .setView(container)
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Select Meaning", null)
+            .create()
+        attachDialogToKeyboard(dialog)
+        dialog.setOnDismissListener { sentenceMeaningRequestSequence++ }
+        dialog.show()
+        applyDarkDialog(dialog)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.black)
+        val selectButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        selectButton.isEnabled = false
+        selectButton.setOnClickListener {
+            val liveConnection = currentInputConnection
+            val liveText = try { liveConnection?.getTextBeforeCursor(sentence.length, 0)?.toString() } catch (_: Exception) { null }
+            if (liveConnection == null || liveText != sentence) {
+                Toast.makeText(this, "Text changed. Please generate the meaning again.", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                return@setOnClickListener
+            }
+            val translated = meaningText.text?.toString().orEmpty()
+            if (translated.isBlank() || translated == "Meaning loading…" || translated.startsWith("Meaning unavailable")) return@setOnClickListener
+            markSelfEdit()
+            liveConnection.deleteSurroundingText(sentence.length, 0)
+            liveConnection.commitText(translated, 1)
+            beforeCursorWord = ""
+            clearWordMeaning()
+            updateSuggestions()
+            dialog.dismiss()
+        }
+        serviceScope.launch {
+            val translated = withContext(Dispatchers.IO) {
+                try {
+                    val query = URLEncoder.encode(sentence, "UTF-8")
+                    val url = URL("https://api.mymemory.translated.net/get?q=$query&langpair=" + languagePair.replace("|", "%7C"))
+                    val http = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    try {
+                        if (http.responseCode !in 200..299) return@withContext null
+                        JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+                            .optJSONObject("responseData")?.optString("translatedText")
+                            ?.replace("&#39;", "'")?.trim()
+                            ?.takeIf { it.isNotBlank() && !it.equals(sentence, true) && it.length <= 1200 }
+                    } finally { http.disconnect() }
+                } catch (_: Exception) { null }
+            }
+            if (sequence != sentenceMeaningRequestSequence || isSensitiveField() || !dialog.isShowing) return@launch
+            if (translated.isNullOrBlank()) {
+                meaningText.text = "Meaning unavailable. Please try again."
+            } else {
+                meaningText.text = translated
+                selectButton.isEnabled = true
+            }
         }
     }
 
@@ -2288,12 +2426,12 @@ class AIKeyboardService : InputMethodService() {
 
     // Separate reverse lookup: never changes the English-to-Hindi preference or cache.
     // Curated common Hinglish terms keep this first release predictable and offline.
-    private fun showHinglishEnglishMeaning(rawWord: String) {
+    private fun showHinglishEnglishMeaning(rawWord: String): Boolean {
         val word = rawWord.trim().lowercase(Locale.ROOT)
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         if (!prefs.getBoolean("hinglish_english_meaning_enabled", false) ||
             isSensitiveField() || wordMeaningView == null ||
-            word.length !in 2..24 || !word.all { it in 'a'..'z' }) return
+            word.length !in 2..24 || !word.all { it in 'a'..'z' }) return false
         val meanings = mapOf(
             "pyaar" to "Love", "pyar" to "Love", "mohabbat" to "Love",
             "sundar" to "Beautiful", "khubsurat" to "Beautiful", "khoobsurat" to "Beautiful",
@@ -2319,7 +2457,9 @@ class AIKeyboardService : InputMethodService() {
             "kitna" to "How much", "bahut" to "A lot", "zyada" to "More",
             "kam" to "Less", "sahi" to "Correct", "galat" to "Wrong"
         )
-        val meaning = meanings[word] ?: return
+        val meaning = meanings[word] ?: return false
+        // Invalidate any older asynchronous translation before displaying this exact match.
+        meaningRequestSequence++
         val cache = try {
             JSONObject(prefs.getString("word_meaning_cache_hi_en_v1", "{}").orEmpty())
         } catch (_: Exception) { JSONObject() }
@@ -2327,6 +2467,7 @@ class AIKeyboardService : InputMethodService() {
         prefs.edit().putString("word_meaning_cache_hi_en_v1", cache.toString()).apply()
         wordMeaningView?.text = "$word  •  $meaning"
         wordMeaningView?.visibility = View.VISIBLE
+        return true
     }
 
     private fun markSelfEdit() {
