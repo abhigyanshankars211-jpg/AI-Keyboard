@@ -2316,14 +2316,25 @@ class AIKeyboardService : InputMethodService() {
                         readTimeout = 15000
                         setRequestProperty("Accept", "application/json")
                     }
-                    val myMemoryResult = try {
-                        if (http.responseCode !in 200..299) null else
-                            JSONObject(http.inputStream.bufferedReader().use { it.readText() })
-                                .optJSONObject("responseData")?.optString("translatedText")
-                                ?.replace("&quot;", "\"")?.replace("&#39;", "'")?.trim()
-                                ?.takeIf { it.isNotBlank() && !it.equals(translationInput, true) && it.length <= 1200 }
-                    } finally { http.disconnect() }
-                    myMemoryResult ?: translateWithGoogleFallback(translationInput, if (isHindiToEnglish) "hi" else "en", if (isHindiToEnglish) "en" else "hi")
+                    val sourceLanguage = if (isHindiToEnglish) "hi" else "en"
+                    val targetLanguage = if (isHindiToEnglish) "en" else "hi"
+                    val targetIsHindi = targetLanguage == "hi"
+                    // Google translation first. Reject transliteration-only output for Hindi.
+                    val googleResult = translateWithGoogleFallback(translationInput, sourceLanguage, targetLanguage)
+                        ?.takeIf { isValidSentenceTranslation(it, translationInput, targetIsHindi) }
+                    val myMemoryResult = if (googleResult == null) {
+                        try {
+                            if (http.responseCode !in 200..299) null else
+                                JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+                                    .optJSONObject("responseData")?.optString("translatedText")
+                                    ?.replace("&quot;", "\"")?.replace("&#39;", "'")?.trim()
+                                    ?.takeIf { isValidSentenceTranslation(it, translationInput, targetIsHindi) }
+                        } finally { http.disconnect() }
+                    } else {
+                        http.disconnect()
+                        null
+                    }
+                    googleResult ?: myMemoryResult
                 } catch (_: Exception) { null }
             }
             if (sequence != sentenceMeaningRequestSequence || isSensitiveField() || !dialog.isShowing) return@launch
@@ -2333,6 +2344,19 @@ class AIKeyboardService : InputMethodService() {
                 meaningText.text = translated
                 selectButton.isEnabled = true
             }
+        }
+    }
+
+    private fun isValidSentenceTranslation(result: String, sourceText: String, targetIsHindi: Boolean): Boolean {
+        val value = result.trim()
+        if (value.isBlank() || value.equals(sourceText.trim(), true) || value.length > 1200) return false
+        val hasDevanagari = value.any { it in '\u0900'..'\u097F' }
+        val hasLatin = value.any { it in 'A'..'Z' || it in 'a'..'z' }
+        return if (targetIsHindi) {
+            // Hindi output must contain Devanagari, not merely English sounds written in Hindi.
+            hasDevanagari && !value.matches(Regex("(?i)^(i love you|hello|thank you)[.! ]*$"))
+        } else {
+            hasLatin && !hasDevanagari
         }
     }
 
