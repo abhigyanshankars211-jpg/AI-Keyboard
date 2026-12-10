@@ -115,3 +115,4 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
+# Sentence meaning preview/select feature remains isolated on the fix branch.
