@@ -8,7 +8,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aikeyboard"
+        applicationId = "com.abhigyanshankar.gyankeyboard"
         minSdk = 23
         targetSdk = 36
         versionCode = 1
