@@ -2220,11 +2220,11 @@ class AIKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         val before = try { connection.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return }
         val end = before.length
-        val boundary = before.dropLast(1).indexOfLast { it in ".!?\\n" } + 1
+        val boundary = before.dropLast(1).indexOfLast { it in ".!?\n" } + 1
         val sentence = before.substring(boundary, end).trim()
         if (sentence.length !in 3..500 || sentence.count { it.isLetter() } < 3) return
         val sequence = ++sentenceMeaningRequestSequence
-        val containsHindiScript = sentence.any { it in '\\u0900'..'\\u097F' }
+        val containsHindiScript = sentence.any { it in '\u0900'..'\u097F' }
         val romanHindiWords = setOf("mujhe","tum","tumhari","tumhara","bahut","bohot","yaad","aa","rahi","raha","hai","ho","hain","mera","meri","main","kya","kaise","kyun","nahi","nahin","acha","achha","pyaar","pyar","aap","ka","ki","ke","se","ko","par","aur")
         val tokens = sentence.lowercase(Locale.ROOT).split(Regex("[^a-z]+")).filter { it.isNotBlank() }
         val isRomanHindi = !containsHindiScript && tokens.count { it in romanHindiWords } >= 2
