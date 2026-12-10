@@ -2225,11 +2225,23 @@ class AIKeyboardService : InputMethodService() {
         if (sentence.length !in 3..500 || sentence.count { it.isLetter() } < 3) return
         val sequence = ++sentenceMeaningRequestSequence
         val containsHindiScript = sentence.any { it in '\u0900'..'\u097F' }
-        val romanHindiWords = setOf("mujhe","tum","tumhari","tumhara","bahut","bohot","yaad","aa","rahi","raha","hai","ho","hain","mera","meri","main","kya","kaise","kyun","nahi","nahin","acha","achha","pyaar","pyar","aap","ka","ki","ke","se","ko","par","aur")
+        // Detect common Roman-Hindi sentence patterns, including inflected verbs.
+        val romanHindiWords = setOf(
+            "mujhe","mujhko","tum","tumhe","tumko","tumhari","tumhara","tumhare",
+            "bahut","bohot","yaad","aa","rahi","raha","rahe","hai","ho","hain",
+            "mera","meri","mere","main","mein","kya","kaise","kyun","kyu","nahi","nahin",
+            "acha","achha","accha","pyaar","pyar","aap","ka","ki","ke","se","ko",
+            "par","pe","aur","iska","uska","unka","hum","ham","hamara","kal","aaj",
+            "abhi","kab","kahan","kidhar","kyunki","lekin","karna","karni","karo",
+            "karta","karte","kiya","kiye","gaya","gayi","jao","jaana","jaunga","aaunga",
+            "milte","milenge","chahiye","sakta","sakti","sakte","rahega","rahegi",
+            "acche","bura","theek","thik","wala","wali","waale"
+        )
         val tokens = sentence.lowercase(Locale.ROOT).split(Regex("[^a-z]+")).filter { it.isNotBlank() }
         val isRomanHindi = !containsHindiScript && tokens.count { it in romanHindiWords } >= 2
-        val languagePair = if (containsHindiScript || isRomanHindi) "hi|en" else "en|hi"
-        val direction = if (languagePair == "hi|en") "English meaning" else "Hindi meaning"
+        val isHindiToEnglish = containsHindiScript || isRomanHindi
+        val languagePair = if (isHindiToEnglish) "hi|en" else "en|hi"
+        val direction = if (isHindiToEnglish) "English meaning" else "Hindi meaning"
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
@@ -2294,21 +2306,24 @@ class AIKeyboardService : InputMethodService() {
         serviceScope.launch {
             val translated = withContext(Dispatchers.IO) {
                 try {
-                    val query = URLEncoder.encode(sentence, "UTF-8")
+                    // Transliterate Roman Hindi first; translation APIs often treat it as English.
+                    val translationInput = if (isRomanHindi) transliterateHinglishToHindi(sentence) ?: sentence else sentence
+                    val query = URLEncoder.encode(translationInput, "UTF-8")
                     val url = URL("https://api.mymemory.translated.net/get?q=$query&langpair=" + languagePair.replace("|", "%7C"))
                     val http = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
-                        connectTimeout = 12000
-                        readTimeout = 12000
+                        connectTimeout = 15000
+                        readTimeout = 15000
                         setRequestProperty("Accept", "application/json")
                     }
-                    try {
-                        if (http.responseCode !in 200..299) return@withContext null
-                        JSONObject(http.inputStream.bufferedReader().use { it.readText() })
-                            .optJSONObject("responseData")?.optString("translatedText")
-                            ?.replace("&#39;", "'")?.trim()
-                            ?.takeIf { it.isNotBlank() && !it.equals(sentence, true) && it.length <= 1200 }
+                    val myMemoryResult = try {
+                        if (http.responseCode !in 200..299) null else
+                            JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+                                .optJSONObject("responseData")?.optString("translatedText")
+                                ?.replace("&quot;", "\"")?.replace("&#39;", "'")?.trim()
+                                ?.takeIf { it.isNotBlank() && !it.equals(translationInput, true) && it.length <= 1200 }
                     } finally { http.disconnect() }
+                    myMemoryResult ?: translateWithGoogleFallback(translationInput, if (isHindiToEnglish) "hi" else "en", if (isHindiToEnglish) "en" else "hi")
                 } catch (_: Exception) { null }
             }
             if (sequence != sentenceMeaningRequestSequence || isSensitiveField() || !dialog.isShowing) return@launch
@@ -2319,6 +2334,52 @@ class AIKeyboardService : InputMethodService() {
                 selectButton.isEnabled = true
             }
         }
+    }
+
+    // Google Input Tools transliteration converts Roman Hindi into Devanagari.
+    private fun transliterateHinglishToHindi(text: String): String? {
+        return try {
+            val query = URLEncoder.encode(text, "UTF-8")
+            val url = URL("https://inputtools.google.com/request?text=$query&itc=hi-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8&app=demopage")
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                if (connection.responseCode !in 200..299) return null
+                val response = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+                val candidates = response.optJSONArray(1)?.optJSONArray(0)?.optJSONArray(1)
+                val converted = candidates?.optString(0)?.trim()
+                converted?.takeIf { it.isNotBlank() && it.any { ch -> ch in '\u0900'..'\u097F' } }
+            } finally { connection.disconnect() }
+        } catch (_: Exception) { null }
+    }
+
+    // Secondary provider fallback prevents a blank result when MyMemory is unavailable.
+    private fun translateWithGoogleFallback(text: String, source: String, target: String): String? {
+        return try {
+            val query = URLEncoder.encode(text, "UTF-8")
+            val url = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=$source&tl=$target&dt=t&q=$query")
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                if (connection.responseCode !in 200..299) return null
+                val response = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+                val segments = response.optJSONArray(0) ?: return null
+                val result = buildString {
+                    for (index in 0 until segments.length()) {
+                        append(segments.optJSONArray(index)?.optString(0).orEmpty())
+                    }
+                }.trim()
+                result.takeIf { it.isNotBlank() && !it.equals(text, true) && it.length <= 1200 }
+            } finally { connection.disconnect() }
+        } catch (_: Exception) { null }
     }
 
     private fun clearWordMeaning() {
