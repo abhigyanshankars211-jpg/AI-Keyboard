@@ -2306,7 +2306,7 @@ class AIKeyboardService : InputMethodService() {
                         if (http.responseCode !in 200..299) return@withContext null
                         JSONObject(http.inputStream.bufferedReader().use { it.readText() })
                             .optJSONObject("responseData")?.optString("translatedText")
-                            ?.replace("&quot;", "\\\"")?.replace("&#39;", "'")?.trim()
+                            ?.replace("&#39;", "'")?.trim()
                             ?.takeIf { it.isNotBlank() && !it.equals(sentence, true) && it.length <= 1200 }
                     } finally { http.disconnect() }
                 } catch (_: Exception) { null }
