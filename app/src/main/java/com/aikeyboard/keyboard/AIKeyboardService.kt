@@ -2353,8 +2353,16 @@ class AIKeyboardService : InputMethodService() {
         val hasDevanagari = value.any { it in '\u0900'..'\u097F' }
         val hasLatin = value.any { it in 'A'..'Z' || it in 'a'..'z' }
         return if (targetIsHindi) {
-            // Hindi output must contain Devanagari, not merely English sounds written in Hindi.
-            hasDevanagari && !value.matches(Regex("(?i)^(i love you|hello|thank you)[.! ]*$"))
+            // Reject common English phonetic spellings written in Devanagari (e.g. "आई लव यू").
+            val transliteratedEnglish = setOf(
+                "आई","लव","यू","हेलो","हैलो","थैंक","थैंक्यू","प्लीज","प्लीज़",
+                "सॉरी","ओके","गुड","मॉर्निंग","नाइट","बाय","वेलकम","हैप्पी",
+                "बर्थडे","फ्रेंड","फैमिली","लाइफ","लाइक","माय","मी","वी","आर"
+            )
+            val tokens = value.lowercase(Locale.ROOT).split(Regex("[^\\u0900-\\u097F]+")).filter { it.isNotBlank() }
+            val phoneticEnglishCount = tokens.count { it in transliteratedEnglish }
+            hasDevanagari && phoneticEnglishCount < 2 &&
+                !value.matches(Regex("(?i)^(i love you|hello|thank you)[.! ]*$"))
         } else {
             hasLatin && !hasDevanagari
         }
