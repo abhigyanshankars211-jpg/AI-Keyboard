@@ -2123,14 +2123,32 @@ class AIKeyboardService : InputMethodService() {
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
             if (aiPromptInput != null) { commit("\n"); return@keyButton }
-            // Keep the IME visible: do not dispatch DONE/GO/SEARCH/SEND actions,
-            // because host apps commonly hide the keyboard after handling them.
-            currentInputConnection?.let { connection ->
-                markSelfEdit()
-                connection.commitText("\n", 1)
-                beforeCursorWord = ""
+            val connection = currentInputConnection ?: return@keyButton
+            val editor = currentInputEditorInfo
+            val inputType = editor?.inputType ?: 0
+            val action = (editor?.imeOptions ?: EditorInfo.IME_ACTION_UNSPECIFIED) and
+                EditorInfo.IME_MASK_ACTION
+            val isMultiline = (inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+            val isAction = action != EditorInfo.IME_ACTION_UNSPECIFIED &&
+                action != EditorInfo.IME_ACTION_NONE
+            when {
+                // Dispatch the action requested by the host app (Search, Go, Send, Done, etc.).
+                isAction -> connection.performEditorAction(action)
+                isMultiline -> {
+                    markSelfEdit()
+                    connection.commitText("\n", 1)
+                    beforeCursorWord = ""
+                }
+                else -> {
+                    // Fallback for fields that do not advertise an editor action.
+                    connection.sendKeyEvent(android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER
+                    ))
+                    connection.sendKeyEvent(android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER
+                    ))
+                }
             }
-            requestShowSelf(0)
         }, keyParams(1.3f))
         keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
     }
@@ -2168,8 +2186,12 @@ class AIKeyboardService : InputMethodService() {
             connection.commitText(value, 1)
         }
         if (completedWord != null) {
-            showWordMeaning(completedWord)
-            showHinglishEnglishMeaning(completedWord)
+            // Prefer an exact curated Hinglish -> English match. Do not start the
+            // English -> Hindi network lookup for the same word, or its late
+            // response can overwrite the correct local meaning.
+            if (!showHinglishEnglishMeaning(completedWord)) {
+                showWordMeaning(completedWord)
+            }
         } else if (value.any { it.isLetter() }) clearWordMeaning()
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
@@ -2288,12 +2310,12 @@ class AIKeyboardService : InputMethodService() {
 
     // Separate reverse lookup: never changes the English-to-Hindi preference or cache.
     // Curated common Hinglish terms keep this first release predictable and offline.
-    private fun showHinglishEnglishMeaning(rawWord: String) {
+    private fun showHinglishEnglishMeaning(rawWord: String): Boolean {
         val word = rawWord.trim().lowercase(Locale.ROOT)
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         if (!prefs.getBoolean("hinglish_english_meaning_enabled", false) ||
             isSensitiveField() || wordMeaningView == null ||
-            word.length !in 2..24 || !word.all { it in 'a'..'z' }) return
+            word.length !in 2..24 || !word.all { it in 'a'..'z' }) return false
         val meanings = mapOf(
             "pyaar" to "Love", "pyar" to "Love", "mohabbat" to "Love",
             "sundar" to "Beautiful", "khubsurat" to "Beautiful", "khoobsurat" to "Beautiful",
@@ -2319,7 +2341,9 @@ class AIKeyboardService : InputMethodService() {
             "kitna" to "How much", "bahut" to "A lot", "zyada" to "More",
             "kam" to "Less", "sahi" to "Correct", "galat" to "Wrong"
         )
-        val meaning = meanings[word] ?: return
+        val meaning = meanings[word] ?: return false
+        // Invalidate any older asynchronous translation before displaying this exact match.
+        meaningRequestSequence++
         val cache = try {
             JSONObject(prefs.getString("word_meaning_cache_hi_en_v1", "{}").orEmpty())
         } catch (_: Exception) { JSONObject() }
@@ -2327,6 +2351,7 @@ class AIKeyboardService : InputMethodService() {
         prefs.edit().putString("word_meaning_cache_hi_en_v1", cache.toString()).apply()
         wordMeaningView?.text = "$word  •  $meaning"
         wordMeaningView?.visibility = View.VISIBLE
+        return true
     }
 
     private fun markSelfEdit() {
