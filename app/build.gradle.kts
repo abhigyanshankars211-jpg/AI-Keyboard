@@ -11,8 +11,8 @@ android {
         applicationId = "com.abhigyanshankar.gyankeyboard"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         val firebaseApiKey = System.getenv("FIREBASE_WEB_API_KEY") ?: ""
         val backendBaseUrl = System.getenv("BACKEND_BASE_URL") ?: "https://ai-keyboard-opal.vercel.app"
         buildConfigField("String", "FIREBASE_WEB_API_KEY", "\"${firebaseApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
