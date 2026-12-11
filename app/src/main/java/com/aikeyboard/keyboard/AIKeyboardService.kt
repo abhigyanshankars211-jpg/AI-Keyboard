@@ -64,6 +64,9 @@ import kotlin.math.exp
 import java.io.File
 
 class AIKeyboardService : InputMethodService() {
+    // Lightweight proximity target for character keys; special action keys are excluded.
+    private data class FastKeyTarget(val label: String, val action: () -> Unit)
+
     private var shifted = false
     private var softRainbowColorIndex = 0
     private var symbols = false
@@ -2727,6 +2730,45 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
+    /**
+     * Resolve a fast character tap against the nearest key in the same row.
+     * This follows the conservative part of AOSP LatinIME proximity detection:
+     * compare distance to each neighbouring key's bounds and accept only a small
+     * correction radius, rather than globally enlarging every hitbox.
+     */
+    private fun resolveFastKeyTarget(view: View, event: MotionEvent): FastKeyTarget? {
+        val row = view.parent as? ViewGroup ?: return null
+        val touchX = view.left + event.x
+        val touchY = view.top + event.y
+        val maxDistanceSquared = dp(24).toFloat() * dp(24).toFloat()
+        var best: FastKeyTarget? = null
+        var bestDistanceSquared = Float.MAX_VALUE
+        for (index in 0 until row.childCount) {
+            val candidate = row.getChildAt(index)
+            val target = candidate.tag as? FastKeyTarget ?: continue
+            val left = candidate.left.toFloat()
+            val top = candidate.top.toFloat()
+            val right = (candidate.left + candidate.width).toFloat()
+            val bottom = (candidate.top + candidate.height).toFloat()
+            val dx = when {
+                touchX < left -> left - touchX
+                touchX > right -> touchX - right
+                else -> 0f
+            }
+            val dy = when {
+                touchY < top -> top - touchY
+                touchY > bottom -> touchY - bottom
+                else -> 0f
+            }
+            val distanceSquared = dx * dx + dy * dy
+            if (distanceSquared < bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared
+                best = target
+            }
+        }
+        return best?.takeIf { bestDistanceSquared <= maxDistanceSquared }
+    }
+
     private fun keyButton(label: String, special: Boolean = false, fastCommit: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
         text = label
         textSize = if (label.length == 1) 21f else 14f
@@ -2741,6 +2783,7 @@ class AIKeyboardService : InputMethodService() {
             10
         )
         background = normalBackground
+        if (fastCommit) tag = FastKeyTarget(label, action)
         setPadding(0, 0, 0, 0)
         minHeight = 0
         minimumHeight = 0
@@ -2797,9 +2840,12 @@ class AIKeyboardService : InputMethodService() {
                         return@setOnTouchListener true
                     }
                     if (fastCommit) {
-                        if (event.actionMasked == MotionEvent.ACTION_UP && releasedInside()) {
-                            playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                            action()
+                        if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            val resolvedTarget = resolveFastKeyTarget(view, event)
+                            if (resolvedTarget != null) {
+                                playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                                resolvedTarget.action.invoke()
+                            }
                         }
                         return@setOnTouchListener true
                     }
