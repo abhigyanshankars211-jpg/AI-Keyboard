@@ -2165,7 +2165,7 @@ class AIKeyboardService : InputMethodService() {
         }, keyParams(4.1f))
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
-            if (aiPromptInput != null) { commit("\\n"); return@keyButton }
+            if (aiPromptInput != null) { commit("\n"); return@keyButton }
             val connection = currentInputConnection ?: return@keyButton
             val editor = currentInputEditorInfo
             val inputType = editor?.inputType ?: 0
@@ -2178,7 +2178,7 @@ class AIKeyboardService : InputMethodService() {
                 isAction -> connection.performEditorAction(action)
                 isMultiline -> {
                     markSelfEdit()
-                    connection.commitText("\\n", 1)
+                    connection.commitText("\n", 1)
                     beforeCursorWord = ""
                 }
                 else -> {
