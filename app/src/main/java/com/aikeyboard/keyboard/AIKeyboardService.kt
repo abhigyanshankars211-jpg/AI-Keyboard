@@ -2139,7 +2139,7 @@ class AIKeyboardService : InputMethodService() {
                         val typed = if (letter && shifted) base.uppercase() else base
                         commit(typed)
                     }
-                    button.tag = base
+                    button.contentDescription = base
                     letterKeyViews.add(button)
                     line.addView(button, keyParams(1f))
                 }
@@ -2649,7 +2649,7 @@ class AIKeyboardService : InputMethodService() {
     private fun applyShiftLabels() {
         val upper = shifted
         for (key in letterKeyViews) {
-            val base = key.tag as? String ?: continue
+            val base = key.contentDescription as? String ?: continue
             if (base.isEmpty()) continue
             val label = if (upper) base[0].uppercaseChar().toString() else base
             if (key.text?.toString() != label) key.text = label
