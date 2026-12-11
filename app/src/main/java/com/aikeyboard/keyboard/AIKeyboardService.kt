@@ -67,6 +67,7 @@ class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var softRainbowColorIndex = 0
     private var symbols = false
+    private var symbolsPageTwo = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private var wordMeaningView: TextView? = null
@@ -2080,45 +2081,76 @@ class AIKeyboardService : InputMethodService() {
     private fun renderKeys() {
         keysContainer.removeAllViews()
         letterKeyViews.clear()
-        val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
-        } else {
-            listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-        }
-        rows.forEachIndexed { index, row ->
-            val line = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
-                shifted = !shifted
-                applyShiftLabels()
-            }, keyParams(1.35f))
-            row.forEach { character ->
-                val base = character.toString()
-                val letter = !symbols && base.length == 1 && base[0].isLetter()
-                val shown = if (letter && shifted) base[0].uppercaseChar().toString() else base
-                val button = keyButton(shown, fastCommit = true) {
-                    val typed = if (letter && shifted) base[0].uppercaseChar().toString() else base
-                    commit(typed)
-                }
-                if (letter) {
-                    button.tag = base
-                    letterKeyViews.add(button)
-                }
-                line.addView(button, keyParams(1f))
-            }
-            if (index == 2) line.addView(keyButton("⌫", special = true) {
-                deleteBackward()
-            }, keyParams(1.35f))
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
-        }
-        val bottom = LinearLayout(this).apply {
+
+        fun newRow(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
+        fun addRow(row: LinearLayout) {
+            keysContainer.addView(row, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
+        }
+
+        if (symbols) {
+            // Match Gboard's first symbols page: digits, common symbols, then
+            // the secondary-symbol switch and punctuation/backspace row.
+            val digits = newRow()
+            "1234567890".forEach { ch ->
+                digits.addView(keyButton(ch.toString(), fastCommit = true) { commit(ch.toString()) }, keyParams(1f))
+            }
+            addRow(digits)
+
+            val common = newRow()
+            listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/").forEach { value ->
+                common.addView(keyButton(value, fastCommit = true) { commit(value) }, keyParams(1f))
+            }
+            addRow(common)
+
+            val punctuation = newRow()
+            punctuation.addView(keyButton("=\\<", special = true) {
+                symbolsPageTwo = !symbolsPageTwo
+                renderKeys()
+            }, keyParams(1.35f))
+            val punctuationKeys = if (symbolsPageTwo) {
+                listOf("<", ">", "£", "¢", "€", "¥", "^")
+            } else {
+                listOf("*", "\"", "'", ":", ";", "!", "?")
+            }
+            punctuationKeys.forEach { value ->
+                punctuation.addView(keyButton(value, fastCommit = true) { commit(value) }, keyParams(1f))
+            }
+            punctuation.addView(keyButton("⌫", special = true) { deleteBackward() }, keyParams(1.35f))
+            addRow(punctuation)
+        } else {
+            val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+            rows.forEachIndexed { index, row ->
+                val line = newRow()
+                if (index == 2) line.addView(keyButton("⬆", special = true) {
+                    shifted = !shifted
+                    applyShiftLabels()
+                }, keyParams(1.35f))
+                row.forEach { character ->
+                    val base = character.toString()
+                    val letter = base[0].isLetter()
+                    val shown = if (letter && shifted) base.uppercase() else base
+                    val button = keyButton(shown, fastCommit = true) {
+                        val typed = if (letter && shifted) base.uppercase() else base
+                        commit(typed)
+                    }
+                    button.tag = base
+                    letterKeyViews.add(button)
+                    line.addView(button, keyParams(1f))
+                }
+                if (index == 2) line.addView(keyButton("⌫", special = true) {
+                    deleteBackward()
+                }, keyParams(1.35f))
+                addRow(line)
+            }
+        }
+
+        val bottom = newRow()
         bottom.addView(keyButton(if (symbols) "ABC" else "?123", special = true) {
             symbols = !symbols
+            symbolsPageTwo = false
             shifted = false
             renderKeys()
         }, keyParams(1.45f))
@@ -2130,7 +2162,7 @@ class AIKeyboardService : InputMethodService() {
         }, keyParams(4.1f))
         bottom.addView(keyButton(".", fastCommit = true) { commit(".") }, keyParams(0.78f))
         bottom.addView(keyButton("↵", special = true) {
-            if (aiPromptInput != null) { commit("\n"); return@keyButton }
+            if (aiPromptInput != null) { commit("\\n"); return@keyButton }
             val connection = currentInputConnection ?: return@keyButton
             val editor = currentInputEditorInfo
             val inputType = editor?.inputType ?: 0
@@ -2140,15 +2172,13 @@ class AIKeyboardService : InputMethodService() {
             val isAction = action != EditorInfo.IME_ACTION_UNSPECIFIED &&
                 action != EditorInfo.IME_ACTION_NONE
             when {
-                // Dispatch the action requested by the host app (Search, Go, Send, Done, etc.).
                 isAction -> connection.performEditorAction(action)
                 isMultiline -> {
                     markSelfEdit()
-                    connection.commitText("\n", 1)
+                    connection.commitText("\\n", 1)
                     beforeCursorWord = ""
                 }
                 else -> {
-                    // Fallback for fields that do not advertise an editor action.
                     connection.sendKeyEvent(android.view.KeyEvent(
                         android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER
                     ))
@@ -2719,9 +2749,8 @@ class AIKeyboardService : InputMethodService() {
         isClickable = true
         isFocusable = false
         isHapticFeedbackEnabled = true
-        var gestureUndo: (() -> Unit)? = null
         var activeFlashColor = normalBackgroundColor
-        val cancelSlop = dp(10).toFloat()
+        val cancelSlop = dp(18).toFloat()
         setOnTouchListener { view, event ->
             fun releasedInside(): Boolean =
                 event.x >= -cancelSlop && event.y >= -cancelSlop &&
@@ -2750,11 +2779,9 @@ class AIKeyboardService : InputMethodService() {
                         return@setOnTouchListener true
                     }
                     if (fastCommit) {
-                        // Character lands on finger-down. Sliding off still cancels it on release.
-                        playSoundEffect(android.view.SoundEffectConstants.CLICK)
-                        action()
-                        gestureUndo = pendingGestureUndo
-                        pendingGestureUndo = null
+                        // Consume the gesture here, but commit only on a valid ACTION_UP.
+                        // This prevents a cancelled/dragged touch from typing then undoing
+                        // a character, which can feel like missed key presses.
                         return@setOnTouchListener true
                     }
                 }
@@ -2770,10 +2797,10 @@ class AIKeyboardService : InputMethodService() {
                         return@setOnTouchListener true
                     }
                     if (fastCommit) {
-                        if (event.actionMasked == MotionEvent.ACTION_CANCEL || !releasedInside()) {
-                            gestureUndo?.invoke()
+                        if (event.actionMasked == MotionEvent.ACTION_UP && releasedInside()) {
+                            playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                            action()
                         }
-                        gestureUndo = null
                         return@setOnTouchListener true
                     }
                 }
