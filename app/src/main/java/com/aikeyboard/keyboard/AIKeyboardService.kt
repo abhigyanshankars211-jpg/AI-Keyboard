@@ -489,14 +489,34 @@ class AIKeyboardService : InputMethodService() {
                 return@Runnable
             }
             requestedWord = live
-            ensureSpellCheckerSession()
-            try {
-                spellCheckerSession?.getSuggestions(
-                    TextInfo(live, 0, requestSequence),
-                    3
-                )
-            } catch (_: Exception) {
-                showSuggestionOptions(emptyList())
+            val dictionary = offlineEnglishDictionary
+            if (dictionary != null && live.all { it in 'A'..'Z' || it in 'a'..'z' || it == '\'' }) {
+                // Use the bundled offline dictionary for both correct-word display and
+                // misspelling candidates; never depend on the device's spell-checker.
+                serviceScope.launch(Dispatchers.Default) {
+                    val options = if (dictionary.contains(live)) {
+                        listOf(live)
+                    } else {
+                        dictionary.suggest(live, maxDistance = 2, limit = 3).map { it.word }
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        if (requestSequence == suggestionRequestSequence &&
+                            live == currentWordBeforeCursor() && !isSensitiveField()
+                        ) {
+                            showSuggestionOptions(options.ifEmpty { listOf(live) })
+                        }
+                    }
+                }
+            } else {
+                ensureSpellCheckerSession()
+                try {
+                    spellCheckerSession?.getSuggestions(
+                        TextInfo(live, 0, requestSequence),
+                        3
+                    ) ?: showSuggestionOptions(listOf(live))
+                } catch (_: Exception) {
+                    showSuggestionOptions(listOf(live))
+                }
             }
         }
         pendingSuggestionRequest = request
@@ -506,17 +526,24 @@ class AIKeyboardService : InputMethodService() {
 
     private fun showSuggestionOptions(options: List<String>) {
         if (!::suggestionContainer.isInitialized) return
-        if (options.isEmpty()) {
-            if (suggestionContainer.visibility != View.GONE) {
-                suggestionContainer.visibility = View.GONE
-                suggestionViews.forEach { it.text = "" }
-            }
-            return
+        // Keep the suggestion row mounted/visible even when no alternative exists.
+        // Show the current token in slot one so the word-suggestion box never vanishes.
+        val displayOptions = if (options.isEmpty()) {
+            listOf(currentWordBeforeCursor())
+        } else {
+            options
         }
         suggestionContainer.visibility = View.VISIBLE
         suggestionViews.forEachIndexed { index, view ->
-            view.text = options.getOrNull(index).orEmpty()
-            view.visibility = if (index < options.size) View.VISIBLE else View.INVISIBLE
+            view.text = displayOptions.getOrNull(index).orEmpty()
+            view.visibility = if (index < displayOptions.size && displayOptions[index].isNotBlank()) {
+                View.VISIBLE
+            } else {
+                View.INVISIBLE
+            }
+            view.setTextColor(labelColor)
+            view.textSize = 14f
+            view.isEnabled = true
         }
     }
 
