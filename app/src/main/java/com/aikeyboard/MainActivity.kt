@@ -280,7 +280,7 @@ class MainActivity : Activity() {
             text = "English AutoCorrect"
             textSize = 15f
             setTextColor(textMain)
-            isChecked = prefs.getBoolean("english_autocorrect_enabled", false)
+            isChecked = prefs.getBoolean("english_autocorrect_enabled", true)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean("english_autocorrect_enabled", checked).apply()
                 Toast.makeText(this@MainActivity, if (checked) "English AutoCorrect ON" else "English AutoCorrect OFF", Toast.LENGTH_SHORT).show()
