@@ -37,11 +37,13 @@ import android.widget.Toast
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
+import com.aikeyboard.dictionary.OfflineEnglishDictionary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.io.BufferedOutputStream
 import java.nio.ByteBuffer
@@ -68,6 +70,7 @@ class AIKeyboardService : InputMethodService() {
     private var grammarRequestSequence: Int = 0
     private var autoCorrectRequestSequence: Int = 0
     private var pendingAutoCorrectWord: String? = null
+    @Volatile private var offlineEnglishDictionary: OfflineEnglishDictionary? = null
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -99,6 +102,20 @@ class AIKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         initializePianoSounds()
+        loadOfflineEnglishDictionary()
+    }
+
+    private fun loadOfflineEnglishDictionary() {
+        serviceScope.launch(Dispatchers.IO) {
+            val loaded = try {
+                assets.open(OfflineEnglishDictionary.BOTH_DIALECT_ASSET).use { input ->
+                    OfflineEnglishDictionary.load(input, OfflineEnglishDictionary.Dialect.BOTH)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main.immediate) { offlineEnglishDictionary = loaded }
+        }
     }
 
     private fun initializePianoSounds() {
@@ -389,7 +406,7 @@ class AIKeyboardService : InputMethodService() {
             val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager ?: return
             spellCheckerSession = manager.newSpellCheckerSession(
                 null,
-                Locale.getDefault(),
+                Locale.ENGLISH,
                 object : SpellCheckerSession.SpellCheckerSessionListener {
                     override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
                         val result = results.firstOrNull() ?: return
@@ -472,14 +489,34 @@ class AIKeyboardService : InputMethodService() {
                 return@Runnable
             }
             requestedWord = live
-            ensureSpellCheckerSession()
-            try {
-                spellCheckerSession?.getSuggestions(
-                    TextInfo(live, 0, requestSequence),
-                    3
-                )
-            } catch (_: Exception) {
-                showSuggestionOptions(emptyList())
+            val dictionary = offlineEnglishDictionary
+            if (dictionary != null && live.all { it in 'A'..'Z' || it in 'a'..'z' || it == '\'' }) {
+                // Use the bundled offline dictionary for both correct-word display and
+                // misspelling candidates; never depend on the device's spell-checker.
+                serviceScope.launch(Dispatchers.Default) {
+                    val options = if (dictionary.contains(live)) {
+                        listOf(live)
+                    } else {
+                        dictionary.suggest(live, maxDistance = 2, limit = 3).map { it.word }
+                    }
+                    withContext(Dispatchers.Main.immediate) {
+                        if (requestSequence == suggestionRequestSequence &&
+                            live == currentWordBeforeCursor() && !isSensitiveField()
+                        ) {
+                            showSuggestionOptions(options.ifEmpty { listOf(live) })
+                        }
+                    }
+                }
+            } else {
+                ensureSpellCheckerSession()
+                try {
+                    spellCheckerSession?.getSuggestions(
+                        TextInfo(live, 0, requestSequence),
+                        3
+                    ) ?: showSuggestionOptions(listOf(live))
+                } catch (_: Exception) {
+                    showSuggestionOptions(listOf(live))
+                }
             }
         }
         pendingSuggestionRequest = request
@@ -489,17 +526,24 @@ class AIKeyboardService : InputMethodService() {
 
     private fun showSuggestionOptions(options: List<String>) {
         if (!::suggestionContainer.isInitialized) return
-        if (options.isEmpty()) {
-            if (suggestionContainer.visibility != View.GONE) {
-                suggestionContainer.visibility = View.GONE
-                suggestionViews.forEach { it.text = "" }
-            }
-            return
+        // Keep the suggestion row mounted/visible even when no alternative exists.
+        // Show the current token in slot one so the word-suggestion box never vanishes.
+        val displayOptions = if (options.isEmpty()) {
+            listOf(currentWordBeforeCursor())
+        } else {
+            options
         }
         suggestionContainer.visibility = View.VISIBLE
         suggestionViews.forEachIndexed { index, view ->
-            view.text = options.getOrNull(index).orEmpty()
-            view.visibility = if (index < options.size) View.VISIBLE else View.INVISIBLE
+            view.text = displayOptions.getOrNull(index).orEmpty()
+            view.visibility = if (index < displayOptions.size && displayOptions[index].isNotBlank()) {
+                View.VISIBLE
+            } else {
+                View.INVISIBLE
+            }
+            view.setTextColor(labelColor)
+            view.textSize = 14f
+            view.isEnabled = true
         }
     }
 
@@ -521,7 +565,7 @@ class AIKeyboardService : InputMethodService() {
     private fun applyEnglishAutoCorrection(word: String, correction: String?) {
         if (correction.isNullOrBlank() ||
             !getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                .getBoolean("english_autocorrect_enabled", false) ||
+                .getBoolean("english_autocorrect_enabled", true) ||
             isSensitiveField()
         ) return
         val connection = currentInputConnection ?: return
@@ -540,14 +584,28 @@ class AIKeyboardService : InputMethodService() {
 
     private fun requestEnglishAutoCorrection() {
         if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                .getBoolean("english_autocorrect_enabled", false) ||
+                .getBoolean("english_autocorrect_enabled", true) ||
             isSensitiveField() || symbols || aiPromptInput != null
         ) return
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
         if (word.length < 2) return
-        ensureSpellCheckerSession()
         val sequence = ++autoCorrectRequestSequence
+        val dictionary = offlineEnglishDictionary
+        if (dictionary != null) {
+            serviceScope.launch(Dispatchers.Default) {
+                val correction = dictionary.highConfidenceAutoCorrection(word)
+                withContext(Dispatchers.Main.immediate) {
+                    if (sequence == autoCorrectRequestSequence && !isSensitiveField()) {
+                        applyEnglishAutoCorrection(word, correction)
+                    }
+                }
+            }
+            return
+        }
+
+        // Fallback while the bundled dictionary is loading or unavailable.
+        ensureSpellCheckerSession()
         pendingAutoCorrectWord = word
         try {
             spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
