@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ "fix/universal-smart-reply-context", "fix/restore-voice-controls", "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation", "fix/english-autocorrect-integration-safe" ]
+    branches: [ "fix/universal-smart-reply-context", "fix/restore-voice-controls", "main", "feature/customer-ready-onboarding", "feature/signed-release-apk", "fix/smart-reply-language-match", "fix/ask-ai-long-press-capture", "fix/ask-ai-dual-capture", "feature/keyboard-buddy", "fix/falling-words-animation", "feature/word-popup-cat-send-burst", "feature/gyan-ai-remove-clipboard", "feature/gyan-celebration", "fix/gyan-celebration-toggle", "feature/keyboard-performance-optimization", "fix/gyan-ai-selected-text-prefill", "feature/gyan-ai-image-generation", "fix/english-autocorrect-integration-safe", "feature/offline-autocorrect-integration" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -61,6 +61,9 @@ jobs:
               -dname "CN=AI Keyboard,OU=Mobile,O=AI Keyboard,L=Bhopal,ST=MP,C=IN"
             echo "generated=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Generate bundled offline English dictionary (US + UK)
+        run: python3 scripts/build_offline_english_dictionary.py
 
       - name: Build debug and signed release APKs
         env:
