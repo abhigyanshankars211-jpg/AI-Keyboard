@@ -37,11 +37,13 @@ import android.widget.Toast
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
+import com.aikeyboard.dictionary.OfflineEnglishDictionary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.io.BufferedOutputStream
 import java.nio.ByteBuffer
@@ -68,6 +70,7 @@ class AIKeyboardService : InputMethodService() {
     private var grammarRequestSequence: Int = 0
     private var autoCorrectRequestSequence: Int = 0
     private var pendingAutoCorrectWord: String? = null
+    @Volatile private var offlineEnglishDictionary: OfflineEnglishDictionary? = null
     private val autoSpaceHandler = Handler(Looper.getMainLooper())
     private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
@@ -99,6 +102,20 @@ class AIKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         initializePianoSounds()
+        loadOfflineEnglishDictionary()
+    }
+
+    private fun loadOfflineEnglishDictionary() {
+        serviceScope.launch(Dispatchers.IO) {
+            val loaded = try {
+                assets.open(OfflineEnglishDictionary.BOTH_DIALECT_ASSET).use { input ->
+                    OfflineEnglishDictionary.load(input, OfflineEnglishDictionary.Dialect.BOTH)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main.immediate) { offlineEnglishDictionary = loaded }
+        }
     }
 
     private fun initializePianoSounds() {
@@ -546,8 +563,22 @@ class AIKeyboardService : InputMethodService() {
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
         if (word.length < 2) return
-        ensureSpellCheckerSession()
         val sequence = ++autoCorrectRequestSequence
+        val dictionary = offlineEnglishDictionary
+        if (dictionary != null) {
+            serviceScope.launch(Dispatchers.Default) {
+                val correction = dictionary.highConfidenceAutoCorrection(word)
+                withContext(Dispatchers.Main.immediate) {
+                    if (sequence == autoCorrectRequestSequence && !isSensitiveField()) {
+                        applyEnglishAutoCorrection(word, correction)
+                    }
+                }
+            }
+            return
+        }
+
+        // Fallback while the bundled dictionary is loading or unavailable.
+        ensureSpellCheckerSession()
         pendingAutoCorrectWord = word
         try {
             spellCheckerSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
