@@ -13,6 +13,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.os.Handler
 import android.os.Looper
 import android.view.animation.LinearInterpolator
@@ -46,6 +48,10 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     private var pendingOutgoingMessage: String = ""
     private var lastCelebrationKey: String = ""
     private var lastCelebrationAt: Long = 0L
+    private var wordVoiceTts: TextToSpeech? = null
+    private var wordVoiceReady = false
+    private var lastSpokenWord = ""
+    private var lastSpokenAt = 0L
     private var buddyAnimator: ValueAnimator? = null
     private var buddyParams: WindowManager.LayoutParams? = null
     private val buddyHandler = Handler(Looper.getMainLooper())
@@ -54,6 +60,26 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        try {
+            wordVoiceTts = TextToSpeech(this) { status ->
+                wordVoiceReady = status == TextToSpeech.SUCCESS &&
+                    (wordVoiceTts?.setLanguage(Locale.getDefault()) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
+            }
+        } catch (_: Exception) {
+            wordVoiceReady = false
+        }
+    }
+
+    private fun speakCompletedWord(word: String) {
+        if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("word_popup_voice_enabled", false) || !wordVoiceReady) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (word.equals(lastSpokenWord, true) && now - lastSpokenAt < 900L) return
+        lastSpokenWord = word
+        lastSpokenAt = now
+        try {
+            wordVoiceTts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word-popup-$now")
+        } catch (_: Exception) {}
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -508,6 +534,7 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
         source.getBoundsInScreen(bounds)
         if (bounds.width() < dp(100) || bounds.top < dp(40)) return
         hidePopUpWord()
+        speakCompletedWord(word)
         // Use a screen-height overlay so the word can travel all the way to the top,
         // rather than bursting inside the small popup area above the input field.
         val screenHeight = resources.displayMetrics.heightPixels
@@ -1012,6 +1039,10 @@ class WhatsAppSelectionAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        wordVoiceTts?.stop()
+        wordVoiceTts?.shutdown()
+        wordVoiceTts = null
+        wordVoiceReady = false
         hideBuddy()
         hideFallingWord()
         hidePopUpWord()
