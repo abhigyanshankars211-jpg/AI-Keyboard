@@ -162,19 +162,6 @@ class MainActivity : Activity() {
 
         val typingCard = card()
         typingCard.addView(sectionTitle("TYPING PREFERENCES"))
-        typingCard.addView(label("Automatically add a space after a short pause when you finish a word. Supports English, Hindi and Hinglish text.", 13f, textMuted, false),
-            marginParams(top = 6, bottom = 10))
-        val autoSpaceSwitch = Switch(this).apply {
-            text = "Auto Space"
-            textSize = 15f
-            setTextColor(textMain)
-            isChecked = prefs.getBoolean("auto_space_enabled", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("auto_space_enabled", checked).apply()
-                Toast.makeText(this@MainActivity, if (checked) "Auto Space ON" else "Auto Space OFF", Toast.LENGTH_SHORT).show()
-            }
-        }
-        typingCard.addView(autoSpaceSwitch)
         typingCard.addView(label(
             "Flash each pressed key with a gentle pastel rainbow colour, then smoothly return to the original keyboard colour.",
             13f, textMuted, false
