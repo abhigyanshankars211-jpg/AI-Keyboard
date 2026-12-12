@@ -440,13 +440,20 @@ class AIKeyboardService : InputMethodService() {
                     val local = EnglishDictionary.corrections(live, limit)
                     if (local.isNotEmpty()) {
                         if (yellow) showSpellingOptions(live, local) else showSuggestionOptions(local)
+                    } else {
+                        // Clear stale candidates from the previous word while the
+                        // platform spell-checker is queried as a secondary source.
+                        showSuggestionOptions(emptyList())
                     }
                 }
             }
             ensureSpellCheckerSession()
             try {
                 val session = spellCheckerSession
-                if (session == null) return@Runnable
+                if (session == null) {
+                    if (!EnglishDictionary.ready()) showSuggestionOptions(emptyList())
+                    return@Runnable
+                }
                 session.getSuggestions(
                     TextInfo(live, 0, requestSequence),
                     3
@@ -519,6 +526,16 @@ class AIKeyboardService : InputMethodService() {
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
         val word = Regex("([A-Za-z]+)\\s$").find(before)?.groupValues?.get(1) ?: return
         if (word.length < 2) return
+        // Prefer the bundled offline dictionary so autocorrect works even when
+        // Android has no enabled system spell-checker for the current locale.
+        val localCorrection = if (EnglishDictionary.ready()) {
+            EnglishDictionary.corrections(word, 1).firstOrNull()
+        } else null
+        if (!localCorrection.isNullOrBlank()) {
+            applyEnglishAutoCorrection(word, localCorrection)
+            return
+        }
+
         ensureSpellCheckerSession()
         val sequence = ++autoCorrectRequestSequence
         pendingAutoCorrectWord = word
