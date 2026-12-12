@@ -389,7 +389,7 @@ class AIKeyboardService : InputMethodService() {
             val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager ?: return
             spellCheckerSession = manager.newSpellCheckerSession(
                 null,
-                Locale.getDefault(),
+                Locale.ENGLISH,
                 object : SpellCheckerSession.SpellCheckerSessionListener {
                     override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
                         val result = results.firstOrNull() ?: return
@@ -521,7 +521,7 @@ class AIKeyboardService : InputMethodService() {
     private fun applyEnglishAutoCorrection(word: String, correction: String?) {
         if (correction.isNullOrBlank() ||
             !getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                .getBoolean("english_autocorrect_enabled", false) ||
+                .getBoolean("english_autocorrect_enabled", true) ||
             isSensitiveField()
         ) return
         val connection = currentInputConnection ?: return
@@ -540,7 +540,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun requestEnglishAutoCorrection() {
         if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                .getBoolean("english_autocorrect_enabled", false) ||
+                .getBoolean("english_autocorrect_enabled", true) ||
             isSensitiveField() || symbols || aiPromptInput != null
         ) return
         val before = currentInputConnection?.getTextBeforeCursor(100, 0)?.toString().orEmpty()
