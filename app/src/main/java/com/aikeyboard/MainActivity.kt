@@ -221,16 +221,6 @@ class MainActivity : Activity() {
             "Speak the name of each pressed number key (0–9). This setting works independently of Alphabet Voice and Piano Key Tone.",
             13f, textMuted, false
         ), marginParams(top = 12, bottom = 8))
-        val numberVoiceSwitch = Switch(this).apply {
-            text = "Number Voice (0–9)"
-            textSize = 15f
-            setTextColor(textMain)
-            isChecked = prefs.getBoolean("key_pronunciation_number_enabled", false)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("key_pronunciation_number_enabled", checked).apply()
-                Toast.makeText(this@MainActivity, if (checked) "Number Voice ON" else "Number Voice OFF", Toast.LENGTH_SHORT).show()
-            }
-        }
         typingCard.addView(label(
             "Speak the name of each pressed number key (0–9). This setting works independently of Alphabet Voice and Piano Key Tone.",
             13f, textMuted, false
