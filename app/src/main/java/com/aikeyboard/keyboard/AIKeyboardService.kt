@@ -53,6 +53,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.io.BufferedOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,6 +71,8 @@ class AIKeyboardService : InputMethodService() {
     private var symbols = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
+    private var wordMeaningView: TextView? = null
+    private var meaningRequestSequence: Int = 0
     private val suggestionViews = mutableListOf<TextView>()
     private var spellCheckerSession: SpellCheckerSession? = null
     private var requestedWord: String = ""
@@ -250,6 +256,7 @@ class AIKeyboardService : InputMethodService() {
         pendingAutoSpace = null
         ignoreExternalSelectionUntil = 0L
         beforeCursorWord = null
+        clearWordMeaning()
         super.onFinishInput()
     }
 
@@ -339,6 +346,17 @@ class AIKeyboardService : InputMethodService() {
             suggestionContainer.addView(suggestion, LinearLayout.LayoutParams(0, dp(38), 1f))
         }
         panel.addView(suggestionContainer)
+
+        wordMeaningView = TextView(this).apply {
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(224, 231, 255))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = roundedKey(Color.rgb(39, 48, 72), 9)
+            visibility = View.GONE
+            maxLines = 2
+        }
+        panel.addView(wordMeaningView, LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
 
         keysContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(keysContainer)
@@ -2140,10 +2158,18 @@ class AIKeyboardService : InputMethodService() {
         pendingAutoSpace = null
         val restoreShift = shifted
         val connection = currentInputConnection
+        val completedWord = if (value.any { it.isWhitespace() || it in ".,!?;:" }) {
+            (beforeCursorWord ?: try { currentWordBeforeCursor() } catch (_: Exception) { null })
+                ?.trim()?.takeIf { it.length in 2..40 && it.all { ch -> ch.isLetter() || ch == '\'' || ch == '-' } }
+        } else null
         if (connection != null) {
             markSelfEdit()
             connection.commitText(value, 1)
         }
+        if (completedWord != null) {
+            showWordMeaning(completedWord)
+            showHinglishEnglishMeaning(completedWord)
+        } else if (value.any { it.isLetter() }) clearWordMeaning()
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
         if (value == " ") requestEnglishAutoCorrection()
@@ -2155,6 +2181,153 @@ class AIKeyboardService : InputMethodService() {
             applyShiftLabels()
         }
     }
+
+    private fun clearWordMeaning() {
+        meaningRequestSequence++
+        wordMeaningView?.visibility = View.GONE
+        wordMeaningView?.text = ""
+    }
+
+    private fun formatWordMeaning(word: String, meaning: String): String {
+        val hindiMeaning = meaning.trim()
+        val romanMeaning = if (
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+            hindiMeaning.any { it in '\u0900'..'\u097F' }
+        ) {
+            try {
+                android.icu.text.Transliterator
+                    .getInstance("Devanagari-Latin; Latin-ASCII")
+                    .transliterate(hindiMeaning)
+                    .trim()
+            } catch (_: Exception) {
+                ""
+            }
+        } else {
+            ""
+        }
+        val bilingualMeaning = if (romanMeaning.isNotBlank() &&
+            !romanMeaning.equals(hindiMeaning, ignoreCase = true)
+        ) {
+            "$hindiMeaning ($romanMeaning)"
+        } else {
+            hindiMeaning
+        }
+        return "$word  •  $bilingualMeaning"
+    }
+    private fun showWordMeaning(rawWord: String) {
+        val word = rawWord.trim()
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("live_word_meaning_enabled", true) || isSensitiveField()) {
+            clearWordMeaning()
+            return
+        }
+        if (wordMeaningView == null || word.length !in 2..40 || !word.all { it.isLetter() || it == '\'' || it == '-' }) {
+            clearWordMeaning()
+            return
+        }
+        val sequence = ++meaningRequestSequence
+        val cache = prefs.getString("word_meaning_cache_en_hi_v2", "{}").orEmpty()
+        val cached = try { JSONObject(cache).optString(word.lowercase(Locale.ROOT), "") } catch (_: Exception) { "" }
+        if (cached.isNotBlank()) {
+            wordMeaningView?.text = formatWordMeaning(word, cached)
+            wordMeaningView?.visibility = View.VISIBLE
+            return
+        }
+        wordMeaningView?.text = "$word  •  Meaning loading…"
+        wordMeaningView?.visibility = View.VISIBLE
+        serviceScope.launch {
+            val meaning = withContext(Dispatchers.IO) {
+                try {
+                    val query = URLEncoder.encode(word, "UTF-8")
+                    val url = URL("https://api.mymemory.translated.net/get?q=$query&langpair=en%7Chi")
+                    val connection = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    try {
+                        if (connection.responseCode !in 200..299) return@withContext null
+                        val body = connection.inputStream.bufferedReader().use { it.readText() }
+                        val translated = JSONObject(body).optJSONObject("responseData")
+                            ?.optString("translatedText")
+                            ?.replace("&quot;", "\"")?.replace("&#39;", "'")
+                            ?.trim()
+                        val hasHindiScript = translated?.any { it in '\u0900'..'\u097F' } == true
+                        val translatedWordCount = translated?.split(Regex("\\s+"))
+                            ?.count { it.isNotBlank() } ?: 0
+                        translated?.takeIf {
+                            it.isNotBlank() &&
+                                !it.equals(word, true) &&
+                                hasHindiScript &&
+                                translatedWordCount in 1..4 &&
+                                it.length <= 48 &&
+                                it.none { ch -> ch in ".!?;:" }
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
+                } catch (_: Exception) { null }
+            }
+            if (sequence != meaningRequestSequence || isSensitiveField()) return@launch
+            if (!meaning.isNullOrBlank()) {
+                val latest = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                val entries = try { JSONObject(latest.getString("word_meaning_cache_en_hi_v2", "{}").orEmpty()) } catch (_: Exception) { JSONObject() }
+                entries.put(word.lowercase(Locale.ROOT), meaning)
+                val keys = entries.keys().asSequence().toList()
+                if (keys.size > 2000) keys.take(keys.size - 2000).forEach { entries.remove(it) }
+                latest.edit().putString("word_meaning_cache_en_hi_v2", entries.toString()).apply()
+                wordMeaningView?.text = formatWordMeaning(word, meaning)
+            } else {
+                wordMeaningView?.text = "$word  •  Meaning unavailable • try again later"
+            }
+            wordMeaningView?.visibility = View.VISIBLE
+        }
+    }
+
+    // Separate reverse lookup: never changes the English-to-Hindi preference or cache.
+    // Curated common Hinglish terms keep this first release predictable and offline.
+    private fun showHinglishEnglishMeaning(rawWord: String) {
+        val word = rawWord.trim().lowercase(Locale.ROOT)
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("hinglish_english_meaning_enabled", false) ||
+            isSensitiveField() || wordMeaningView == null ||
+            word.length !in 2..24 || !word.all { it in 'a'..'z' }) return
+        val meanings = mapOf(
+            "pyaar" to "Love", "pyar" to "Love", "mohabbat" to "Love",
+            "sundar" to "Beautiful", "khubsurat" to "Beautiful", "khoobsurat" to "Beautiful",
+            "achha" to "Good", "acha" to "Good", "accha" to "Good",
+            "bura" to "Bad", "dost" to "Friend", "yaar" to "Friend",
+            "paani" to "Water", "pani" to "Water", "khana" to "Food",
+            "ghar" to "Home", "papa" to "Father", "pitaji" to "Father",
+            "mummy" to "Mother", "maa" to "Mother", "ma" to "Mother",
+            "bhai" to "Brother", "behen" to "Sister", "bahen" to "Sister",
+            "dhanyawad" to "Thank you", "shukriya" to "Thank you",
+            "namaste" to "Hello", "namaskar" to "Greetings", "alvida" to "Goodbye",
+            "subah" to "Morning", "shaam" to "Evening", "raat" to "Night",
+            "din" to "Day", "aaj" to "Today", "abhi" to "Now",
+            "kal" to "Yesterday", "jaldi" to "Quickly", "dheere" to "Slowly",
+            "tez" to "Fast", "thanda" to "Cold", "garam" to "Hot",
+            "pustak" to "Book", "kitab" to "Book", "kursi" to "Chair",
+            "mez" to "Table", "sadak" to "Road", "gaadi" to "Vehicle",
+            "paisa" to "Money", "kaam" to "Work", "madad" to "Help",
+            "sach" to "Truth", "jhooth" to "Lie", "khushi" to "Happiness",
+            "dukh" to "Sadness", "theek" to "Okay", "thik" to "Okay",
+            "haan" to "Yes", "han" to "Yes", "nahi" to "No", "nahin" to "No",
+            "kyun" to "Why", "kaise" to "How", "kab" to "When", "kahan" to "Where",
+            "kitna" to "How much", "bahut" to "A lot", "zyada" to "More",
+            "kam" to "Less", "sahi" to "Correct", "galat" to "Wrong"
+        )
+        val meaning = meanings[word] ?: return
+        val cache = try {
+            JSONObject(prefs.getString("word_meaning_cache_hi_en_v1", "{}").orEmpty())
+        } catch (_: Exception) { JSONObject() }
+        cache.put(word, meaning)
+        prefs.edit().putString("word_meaning_cache_hi_en_v1", cache.toString()).apply()
+        wordMeaningView?.text = "$word  •  $meaning"
+        wordMeaningView?.visibility = View.VISIBLE
+    }
+
 
     private fun markSelfEdit() {
         ignoreExternalSelectionUntil = android.os.SystemClock.uptimeMillis() + 120L
