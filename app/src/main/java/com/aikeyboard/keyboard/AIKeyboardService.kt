@@ -101,6 +101,8 @@ class AIKeyboardService : InputMethodService() {
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var nativeTextToSpeech: TextToSpeech? = null
+    private var keyPronunciationTts: TextToSpeech? = null
+    private var keyPronunciationReady = false
     private var voicePlayer: MediaPlayer? = null
     private var pianoSoundPool: SoundPool? = null
     private val pianoSoundIds = mutableMapOf<Int, Int>()
@@ -115,6 +117,9 @@ class AIKeyboardService : InputMethodService() {
         super.onCreate()
         EnglishDictionary.preload(this)
         initializePianoSounds()
+        keyPronunciationTts = TextToSpeech(this) { status ->
+            keyPronunciationReady = status == TextToSpeech.SUCCESS && (keyPronunciationTts?.setLanguage(Locale.US) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
+        }
     }
 
     private fun initializePianoSounds() {
@@ -174,6 +179,16 @@ class AIKeyboardService : InputMethodService() {
         BufferedOutputStream(file.outputStream()).use { it.write(header.array()); it.write(audio) }
     }
 
+    private fun speakKeyPronunciation(character: Char) {
+        if (aiPromptInput != null || !keyPronunciationReady) return
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val spoken = when {
+            character.isLetter() && prefs.getBoolean("key_pronunciation_alphabet_enabled", false) -> character.uppercaseChar().toString()
+            character.isDigit() && prefs.getBoolean("key_pronunciation_number_enabled", false) -> listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[character.digitToInt()]
+            else -> return
+        }
+        try { keyPronunciationTts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "key-pronunciation") } catch (_: Exception) {}
+    }
     private fun playPianoTone(character: Char) {
         if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
                 .getBoolean("piano_tone_enabled", false)) return
@@ -203,6 +218,10 @@ class AIKeyboardService : InputMethodService() {
         nativeTextToSpeech?.stop()
         nativeTextToSpeech?.shutdown()
         nativeTextToSpeech = null
+        keyPronunciationTts?.stop()
+        keyPronunciationTts?.shutdown()
+        keyPronunciationTts = null
+        keyPronunciationReady = false
         pianoSoundPool?.release()
         pianoSoundPool = null
         pianoSoundIds.clear()
@@ -2498,6 +2517,7 @@ class AIKeyboardService : InputMethodService() {
                 MotionEvent.ACTION_DOWN -> {
                     view.animate().cancel()
                     view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.92f).setDuration(16).start()
+                    if (label.length == 1 && (label[0].isLetter() || label[0].isDigit())) speakKeyPronunciation(label[0])
                     if (label.length == 1 && label[0].isLetter()) playPianoTone(label[0])
                     if (isSoftRainbowEnabled()) {
                         activeFlashColor = softRainbowPalette[softRainbowColorIndex % softRainbowPalette.size]
