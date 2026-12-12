@@ -219,6 +219,46 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, if (checked) "Smart Grammar ON" else "Smart Grammar OFF", Toast.LENGTH_SHORT).show()
             }
         }
+        val alphabetVoiceSwitch = Switch(this).apply {
+            text = "Alphabet Voice (A–Z)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("key_pronunciation_alphabet_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("key_pronunciation_alphabet_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Alphabet Voice ON" else "Alphabet Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(alphabetVoiceSwitch)
+        typingCard.addView(label(
+            "Speak the name of each pressed number key (0–9). This setting works independently of Alphabet Voice and Piano Key Tone.",
+            13f, textMuted, false
+        ), marginParams(top = 12, bottom = 8))
+        val numberVoiceSwitch = Switch(this).apply {
+            text = "Number Voice (0–9)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("key_pronunciation_number_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("key_pronunciation_number_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Number Voice ON" else "Number Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(label(
+            "Speak the name of each pressed number key (0–9). This setting works independently of Alphabet Voice and Piano Key Tone.",
+            13f, textMuted, false
+        ), marginParams(top = 12, bottom = 8))
+        val numberVoiceSwitch = Switch(this).apply {
+            text = "Number Voice (0–9)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("key_pronunciation_number_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("key_pronunciation_number_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Number Voice ON" else "Number Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(numberVoiceSwitch)
         typingCard.addView(grammarSwitch)
         typingCard.addView(label(
             "Highlight the incorrect grammar word in red in the keyboard suggestion area. Availability of inline colouring inside other apps depends on the app.",
@@ -257,6 +297,36 @@ class MainActivity : Activity() {
             }
         }
         typingCard.addView(autoCorrectSwitch)
+        typingCard.addView(label(
+            "Show an English word's Hindi meaning with Roman Hindi pronunciation when you finish it with a space or punctuation. First-time meanings are fetched online and saved on this device for future offline use. Only completed words without a saved meaning are sent to the translation service; disabled in password fields.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 8))
+        val liveMeaningSwitch = Switch(this).apply {
+            text = "Live Word Meaning (Offline Saved)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("live_word_meaning_enabled", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("live_word_meaning_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Live Word Meaning ON" else "Live Word Meaning OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(liveMeaningSwitch)
+        typingCard.addView(label(
+            "Show one common English meaning for supported Hinglish/Roman Hindi words when completed with a space or punctuation. Uses an on-device word list and works offline; unsupported words are left unchanged.",
+            13f, textMuted, false
+        ), marginParams(top = 14, bottom = 8))
+        val hinglishMeaningSwitch = Switch(this).apply {
+            text = "Hinglish → English Meaning"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("hinglish_english_meaning_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("hinglish_english_meaning_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Hinglish → English ON" else "Hinglish → English OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        typingCard.addView(hinglishMeaningSwitch)
         content.addView(typingCard, marginParams(bottom = 16))
 
         val buddyCard = card()
@@ -315,6 +385,21 @@ class MainActivity : Activity() {
             }
         }
         animationCard.addView(popUpSwitch)
+        animationCard.addView(label(
+            "Speak each completed word once when its Word Pop-up animation starts. Uses the device's text-to-speech voice and does not change the animation.",
+            13f, textMuted, false
+        ), marginParams(top = 12, bottom = 8))
+        val wordVoiceSwitch = Switch(this).apply {
+            text = "Word Voice (Speak Full Word)"
+            textSize = 15f
+            setTextColor(textMain)
+            isChecked = prefs.getBoolean("word_popup_voice_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("word_popup_voice_enabled", checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Word Voice ON" else "Word Voice OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
+        animationCard.addView(wordVoiceSwitch)
         animationCard.addView(label(
             "Make the cat jump and burst into golden sparkles when a supported app exposes its Send button click event.",
             13f, textMuted, false
