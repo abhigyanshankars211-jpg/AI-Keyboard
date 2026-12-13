@@ -755,7 +755,7 @@ class AIKeyboardService : InputMethodService() {
             }
         }
         pendingEnglishAutoGrammarRequest = task
-        suggestionHandler.postDelayed(task, 1100L)
+        suggestionHandler.postDelayed(task, 350L)
     }
 
     private fun requestGrammarSuggestion() {
