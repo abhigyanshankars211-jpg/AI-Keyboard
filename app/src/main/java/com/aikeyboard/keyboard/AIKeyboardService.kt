@@ -40,6 +40,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.widget.GridView
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -2117,7 +2118,7 @@ class AIKeyboardService : InputMethodService() {
         )
         val recent = prefs.getString("recent_emojis", "").orEmpty().split("|").filter { it.isNotBlank() }.take(24)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
-        val search = EditText(this).apply { hint = "Search emoji"; singleLine = true; textSize = 15f }
+        val search = EditText(this).apply { hint = "Search emoji"; setSingleLine(true); textSize = 15f }
         root.addView(search, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
         val tabs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
