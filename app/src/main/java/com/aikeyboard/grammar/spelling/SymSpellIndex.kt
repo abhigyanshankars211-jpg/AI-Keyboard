@@ -24,6 +24,26 @@ class SymSpellIndex(
     fun suggest(word: String, limit: Int = 5): List<String> {
         val input = word.lowercase()
         if (input.isBlank() || contains(input)) return emptyList()
+        return rankedCandidates(input)
+            .take(limit.coerceAtLeast(1))
+            .map { it.first }
+    }
+
+    /**
+     * Auto-correct only when there is exactly one closest candidate at edit distance 1.
+     * Ambiguous words and distance-2 guesses are suggestions only, never auto-applied.
+     */
+    fun correctionCandidate(word: String): String? {
+        val input = word.lowercase()
+        if (input.isBlank() || contains(input)) return null
+        val ranked = rankedCandidates(input)
+        val best = ranked.firstOrNull() ?: return null
+        if (best.second != 1) return null
+        if (ranked.count { it.second == best.second } != 1) return null
+        return best.first
+    }
+
+    private fun rankedCandidates(input: String): List<Pair<String, Int>> {
         val candidates = linkedSetOf<String>()
         deletesFor(input).forEach { key -> deletes[key]?.let(candidates::addAll) }
         return candidates.asSequence()
@@ -32,8 +52,6 @@ class SymSpellIndex(
             .sortedWith(compareBy<Pair<String, Int>> { it.second }
                 .thenByDescending { frequencies[it.first] ?: 0L }
                 .thenBy { it.first })
-            .take(limit.coerceAtLeast(1))
-            .map { it.first }
             .toList()
     }
 
