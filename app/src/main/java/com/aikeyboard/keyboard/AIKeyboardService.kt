@@ -2108,14 +2108,16 @@ class AIKeyboardService : InputMethodService() {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         val groups = linkedMapOf(
             "Recent" to emptyList<String>(),
-            "Smileys" to "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😍 🥰 😘 😋 😛 😜 🤪 😎 🥳 😔 😢 😭 😡 🤗 🤔 😴".split(" "),
-            "People" to "👋 👍 👎 👏 🙌 🙏 💪 👶 🧒 👦 👧 🧑 👨 👩".split(" "),
-            "Animals" to "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🦆 🦉 🦋 🐢 🐍 🐙 🐬".split(" "),
-            "Food" to "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍒 🍑 🥭 🍍 🥝 🍅 🥑 🥔 🥕 🌽 🍞 🧀 🍳 🍔 🍟 🍕 🌮 🍦 🍩 🍪 🎂 ☕".split(" "),
-            "Travel" to "🚗 🚕 🚌 🚓 🚑 🚒 🚲 🛵 🚂 ✈️ 🚀 🚁 🚢 🗺️ 🏖️ 🏝️ 🏕️ 🏙️".split(" "),
-            "Objects" to "⌚ 📱 💻 ⌨️ 🖥️ 📷 📺 🎧 🎤 🔔 🔋 💡 🔑 🔒 ✏️ 📚 🧪 🔬 💊".split(" "),
-            "Symbols" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💕 💞 💓 💗 💖 💯 🔥 ⭐ ✨ 🎉 ✅ ❌ ❓".split(" "),
-            "Flags" to "🏳️ 🏴 🏁 🚩 🇮🇳 🇺🇸 🇬🇧 🇨🇦 🇦🇺 🇯🇵 🇫🇷 🇩🇪 🇮🇹 🇧🇷 🇷🇺 🇨🇳".split(" ")
+            "Smileys" to "😀 😃 😄 😁 😆 😅 😂 🤣 🥲 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🫣 🤭 🫢 🫡 🤫 🫠 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕".split(" "),
+            "People" to "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🙏 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👶 🧒 👦 👧 🧑 👨 👩 🧔 👵 👴 🧓 🧑‍⚕️ 🧑‍🎓 🧑‍🏫 🧑‍💻".split(" "),
+            "Animals" to "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🪱 🦋 🐌 🐞 🐜 🪰 🪲 🦟 🦗 🕷️ 🦂 🐢 🐍 🦎 🦖 🦕 🐙 🦑 🦐 🦞 🦀 🐡 🐠 🐟 🐬 🐳 🦈 🐊 🐅 🐆 🦓 🦍 🦧 🐘 🦛 🦏 🐪 🐫 🦒 🦘 🦬 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🦙 🐐 🦌 🐕 🐩 🦮 🐈 🐓 🦃 🦚 🦜 🦢 🦩 🕊️ 🐇 🦝 🦨 🦡 🦦 🦥 🐁 🐀 🐿️ 🦔".split(" "),
+            "Food" to "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🫑 🌽 🥕 🫒 🧄 🧅 🥔 🍠 🫘 🥐 🍞 🥖 🥨 🥯 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🫓 🥪 🥙 🧆 🌮 🌯 🫔 🥗 🥘 🫕 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🦪 🍤 🍙 🍚 🍘 🍥 🥠 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 ☕ 🫖 🍵 🧃 🥤 🧋 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉".split(" "),
+            "Travel" to "🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🛵 🏍️ 🚲 🛴 🛹 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 🛩️ 🚀 🛸 🚁 🚤 ⛵ 🚢 🛳️ ⚓ ⛽ 🚧 🚦 🚥 🗺️ 🧭 🏖️ 🏝️ 🏜️ 🏕️ 🏞️ 🏟️ 🏛️ 🏗️ 🏘️ 🏙️ 🌆 🌇 🌉 🌌 🗼 🗽 🏰 🏯 🏠 🏡 🏢 🏬 🏣 🏥 🏦 🏨 🏩 🏪 🏫 🏭 ⛲ 🌋 🗻".split(" "),
+            "Objects" to "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🖲️ 💽 💾 💿 📀 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ 🌡️ ⛱️ 🧳 💼 🎒 🧵 🪡 🧶 🪢 🧥 👓 🕶️ 🥽 🧤 🧣 🎩 🧢 👑 💍 💎 🔇 🔈 🔉 🔊 📢 📣 🔔 🔕 🎵 🎶 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🔋 🪫 🔌 💡 🔦 🕯️ 🧯 🪔 📔 📕 📖 📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 💰 🪙 💳 💵 💴 💶 💷 💸 💹 🔍 🔎 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪓 🪚 🔩 ⚙️ 🧱 🪜 🧲 🪝 🧪 🧫 🧬 🔬 🔭 📡 💊 💉 🩹 🩺 🚪 🛏️ 🛋️ 🚿 🛁 🧴 🧷 🧹 🧺 🧻 🪣 🧼 🪥 🧽 🛒".split(" "),
+            "Symbols" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ♥️ 💯 🔥 🌟 ⭐ ✨ ⚡ ☀️ 🌈 ☁️ ❄️ ☔ ⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🥍 🏏 🪃 🥊 🥋 🎯 🪁 🎮 🕹️ 🎲 ♟️ 🧩 🧸 🪅 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🏆 🥇 🥈 🥉 🏅 🎖️ 🏵️ 🎗️ 🎫 🎟️ 🎪 🎉 🎊 🎈 🎂 🎁 🎀 🪄 🪩 🧨 🎆 🎇 🧧 ✅ ☑️ ✔️ ❌ ❎ ➕ ➖ ➗ ✖️ ♾️ ❓ ❔ ❗ ‼️ ⁉️ 💬 🗨️ 🗯️ 💭 💤".split(" "),
+            "Activities" to "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🥍 🏏 🪃 🥊 🥋 🎯 🪁 🎮 🕹️ 🎲 ♟️ 🧩 🧸 🪅 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🏆 🥇 🥈 🥉 🏅 🎖️ 🏵️ 🎗️ 🎫 🎟️ 🎪 🎉 🎊 🎈 🎂 🎁 🎀 🪄 🪩 🧨 🎆 🎇".split(" "),
+            "Nature" to "🐚 🌱 🪴 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🪹 🪺 🍄 🌍 🌎 🌏 🌐 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 🌝 🌞 🪐 ⭐ 🌟 🌠 ☀️ 🌤️ ⛅ 🌥️ ☁️ 🌦️ 🌧️ ⛈️ 🌩️ 🌨️ ❄️ ☃️ ⛄ 🌬️ 💨 🌪️ 🌫️ 🌈 ☔ 💧 💦 🌊".split(" "),
+            "Flags" to "🏳️ 🏴 🏁 🚩 🏳️‍🌈 🏳️‍⚧️ 🇮🇳 🇺🇸 🇬🇧 🇨🇦 🇦🇺 🇯🇵 🇫🇷 🇩🇪 🇮🇹 🇧🇷 🇷🇺 🇨🇳 🇵🇰 🇳🇵 🇧🇩 🇱🇰 🇦🇪 🇸🇦 🇿🇦 🇳🇿 🇰🇷 🇲🇽 🇪🇸 🇵🇹 🇹🇷 🇺🇦 🇮🇱 🇮🇩 🇹🇭 🇸🇬 🇲🇾 🇵🇭 🇻🇳 🇹🇼 🇭🇰 🇪🇺".split(" ")
         )
         val recent = prefs.getString("recent_emojis", "").orEmpty().split("|").filter { it.isNotBlank() }.take(24)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
@@ -2125,7 +2127,7 @@ class AIKeyboardService : InputMethodService() {
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tabs.addView(tabRow); root.addView(tabs)
         val grid = GridView(this).apply { numColumns = 7; verticalSpacing = dp(4); horizontalSpacing = dp(2) }
-        root.addView(grid, LinearLayout.LayoutParams.MATCH_PARENT, dp(245))
+        root.addView(grid, LinearLayout.LayoutParams.MATCH_PARENT, dp(310))
         val all = groups.filterKeys { it != "Recent" }.values.flatten().distinct()
         var active = "Smileys"
         var shown = groups[active].orEmpty()
@@ -2191,6 +2193,7 @@ class AIKeyboardService : InputMethodService() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
+            if (index == 1 && !symbols) line.addView(View(this).apply { isClickable = false }, LinearLayout.LayoutParams(0, 1, 0.5f))
             if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
                 shifted = !shifted
                 applyShiftLabels()
@@ -2213,10 +2216,11 @@ class AIKeyboardService : InputMethodService() {
                 }
                 line.addView(button, keyParams(1f))
             }
+            if (index == 1 && !symbols) line.addView(View(this).apply { isClickable = false }, LinearLayout.LayoutParams(0, 1, 0.5f))
             if (index == 2) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(53))
+            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
         }
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2807,16 +2811,16 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyButton(label: String, special: Boolean = false, fastCommit: Boolean = false, action: () -> Unit): TextView = TextView(this).apply {
         text = label
-        textSize = if (label.length == 1) 21f else 14f
+        textSize = if (label.length == 1) 22f else 14f
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(labelColor)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val normalBackgroundColor = if (special) specialColor else keyColor
-        val normalBackground = roundedKey(normalBackgroundColor, 10)
+        val normalBackground = roundedKey(normalBackgroundColor, 12)
         val pressedBackground = roundedKey(
             if (special) Color.rgb(105, 115, 170) else Color.rgb(105, 112, 135),
-            10
+            12
         )
         background = normalBackground
         setPadding(0, 0, 0, 0)
@@ -2898,7 +2902,7 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         // Keep gaps small so each key gets a larger touch target.
-        setMargins(dp(1), dp(2), dp(1), dp(2))
+        setMargins(dp(2), dp(3), dp(2), dp(3))
     }
 
     private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
