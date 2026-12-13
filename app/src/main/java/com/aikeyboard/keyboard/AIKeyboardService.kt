@@ -126,7 +126,23 @@ class AIKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        initializePianoSounds()
+        // Generate optional piano WAV samples off the UI thread. The old synchronous
+        // file generation performed thousands of trig operations during IME startup.
+        serviceScope.launch(Dispatchers.IO) {
+            val sampleFiles = try {
+                val frequencies = doubleArrayOf(261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88)
+                frequencies.mapIndexed { index, frequency ->
+                    File(cacheDir, "piano_key_note_$index.wav").also { file ->
+                        if (!file.exists() || file.length() < 44L) writePianoSample(file, frequency)
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (sampleFiles.isNotEmpty()) initializePianoSounds(sampleFiles)
+            }
+        }
         // Build the dictionary index away from the UI thread; never block keyboard startup.
         serviceScope.launch(Dispatchers.IO) {
             try {
@@ -141,7 +157,7 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
-    private fun initializePianoSounds() {
+    private fun initializePianoSounds(sampleFiles: List<File>) {
         try {
             val audioAttributes = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -152,10 +168,7 @@ class AIKeyboardService : InputMethodService() {
             pool.setOnLoadCompleteListener { _, sampleId, status ->
                 if (status == 0) synchronized(loadedPianoSounds) { loadedPianoSounds.add(sampleId) }
             }
-            val frequencies = doubleArrayOf(261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88)
-            frequencies.forEachIndexed { index, frequency ->
-                val file = File(cacheDir, "piano_key_note_$index.wav")
-                if (!file.exists() || file.length() < 44L) writePianoSample(file, frequency)
+            sampleFiles.forEachIndexed { index, file ->
                 pianoSoundIds[index] = pool.load(file.absolutePath, 1)
             }
         } catch (_: Exception) {
