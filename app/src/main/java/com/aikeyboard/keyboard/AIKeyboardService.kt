@@ -247,6 +247,8 @@ class AIKeyboardService : InputMethodService() {
         pendingSuggestionRequest = null
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingGrammarRequest = null
+        pendingEnglishAutoGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        pendingEnglishAutoGrammarRequest = null
         pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
         pendingAutoSpace = null
         backspaceRepeatTask?.let { backspaceHandler.removeCallbacks(it) }
