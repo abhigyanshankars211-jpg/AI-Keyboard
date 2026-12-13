@@ -7,8 +7,8 @@ import java.io.InputStream
 import java.io.InputStreamReader
 
 /**
- * First offline engine slice. No network, Android service, or cloud-provider dependency.
- * Dictionary loading is explicit so a reviewed data pack can be added independently.
+ * Offline-only English grammar and spelling engine.
+ * Dictionary loading is explicit so the reviewed data pack stays independently auditable.
  */
 class OfflineGrammarEngine(
     private val languageGuard: LanguageGuard = LanguageGuard(),
@@ -34,14 +34,15 @@ class OfflineGrammarEngine(
             return GrammarResult(sentence, sentence, language, emptyList(), false)
         }
 
-        val corrected = grammarRules.correct(sentence)
+        val spellingCorrected = correctEnglishSpelling(sentence)
+        val corrected = grammarRules.correct(spellingCorrected)
         val issues = if (corrected == sentence) emptyList() else listOf(
             GrammarIssue(
                 start = 0,
                 end = sentence.length,
                 original = sentence,
                 replacement = corrected,
-                ruleId = "basic-subject-verb",
+                ruleId = "offline-spelling-and-grammar",
                 confidence = 0.99f
             )
         )
@@ -52,6 +53,19 @@ class OfflineGrammarEngine(
             issues = issues,
             shouldAutoApply = issues.isNotEmpty() && issues.all { it.confidence >= 0.98f }
         )
+    }
+
+    private fun correctEnglishSpelling(sentence: String): String {
+        val tokenPattern = Regex("[A-Za-z]{2,}")
+        return tokenPattern.replace(sentence) { match ->
+            val original = match.value
+            val candidate = spellIndex.correctionCandidate(original) ?: return@replace original
+            when {
+                original.all { it.isUpperCase() } -> candidate.uppercase()
+                original.first().isUpperCase() -> candidate.replaceFirstChar { it.uppercase() }
+                else -> candidate
+            }
+        }
     }
 
     fun spellingSuggestions(word: String, limit: Int = 5): List<String> =
