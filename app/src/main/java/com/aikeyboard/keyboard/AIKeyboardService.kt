@@ -670,8 +670,8 @@ class AIKeyboardService : InputMethodService() {
     }
 
     private fun isEnglishSentenceForGrammar(sentence: String): Boolean {
-        if (sentence.any { it in '\\u0900'..'\\u097F' }) return false
-        if (!sentence.all { it.isLetter() && it.code < 128 || it.isWhitespace() || it in ".,!?;:'\\"()-" }) return false
+        if (sentence.any { it.code in 0x0900..0x097F }) return false
+        if (!sentence.all { (it.isLetter() && it.code < 128) || it.isWhitespace() || it in ".,!?;:'()-" }) return false
         val romanHindiWords = setOf(
             "hai", "hain", "ho", "hua", "hui", "tha", "thi", "the", "kya", "kyu", "kyun",
             "kaise", "kaisa", "kaisi", "mujhe", "muje", "tum", "tumhe", "aap", "ap",
