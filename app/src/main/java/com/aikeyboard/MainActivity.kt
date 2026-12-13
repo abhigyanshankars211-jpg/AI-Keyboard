@@ -243,7 +243,7 @@ class MainActivity : Activity() {
             text = "Smart Grammar Suggestions (AI)"
             textSize = 15f
             setTextColor(textMain)
-            isChecked = prefs.getBoolean("smart_grammar_enabled", false)
+            isChecked = prefs.getBoolean("smart_grammar_enabled", true)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean("smart_grammar_enabled", checked).apply()
                 Toast.makeText(this@MainActivity, if (checked) "Smart Grammar ON" else "Smart Grammar OFF", Toast.LENGTH_SHORT).show()
