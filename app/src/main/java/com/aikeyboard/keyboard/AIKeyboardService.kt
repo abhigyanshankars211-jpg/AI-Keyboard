@@ -2181,7 +2181,7 @@ class AIKeyboardService : InputMethodService() {
             if (symbolPage) {
                 listOf("1234567890", "\\€£¥¢%&*+=()", "~`|•√π÷×¶∆")
             } else {
-                listOf("1234567890", "@#$_&-+()/", "*\"':;!?")
+                listOf("1234567890", "@#\$_&-+()/", "*\"':;!?")
             }
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
