@@ -69,6 +69,7 @@ class AIKeyboardService : InputMethodService() {
     private var shifted = false
     private var softRainbowColorIndex = 0
     private var symbols = false
+    private var symbolPage = false
     private lateinit var keysContainer: LinearLayout
     private lateinit var suggestionContainer: LinearLayout
     private var wordMeaningView: TextView? = null
@@ -2177,7 +2178,11 @@ class AIKeyboardService : InputMethodService() {
         keysContainer.removeAllViews()
         letterKeyViews.clear()
         val rows = if (symbols) {
-            listOf("1234567890", "@#$%&*-+()", "\"!?/;:\"'.,\"")
+            if (symbolPage) {
+                listOf("1234567890", "\\€£¥¢%&*+=()", "~`|•√π÷×¶∆")
+            } else {
+                listOf("1234567890", "@#$_&-+()/", "*\"':;!?")
+            }
         } else {
             listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         }
@@ -2189,6 +2194,10 @@ class AIKeyboardService : InputMethodService() {
             if (index == 2 && !symbols) line.addView(keyButton("⬆", special = true) {
                 shifted = !shifted
                 applyShiftLabels()
+            }, keyParams(1.35f))
+            if (index == 2 && symbols) line.addView(keyButton(if (symbolPage) "1/2" else "=\\<", special = true) {
+                symbolPage = !symbolPage
+                renderKeys()
             }, keyParams(1.35f))
             row.forEach { character ->
                 val base = character.toString()
@@ -2215,11 +2224,17 @@ class AIKeyboardService : InputMethodService() {
         }
         bottom.addView(keyButton(if (symbols) "ABC" else "?123", special = true) {
             symbols = !symbols
+            symbolPage = false
             shifted = false
             renderKeys()
         }, keyParams(1.45f))
         bottom.addView(keyButton(",", special = true, fastCommit = true) { commit(",") }, keyParams(0.78f))
-        bottom.addView(keyButton("☺", fastCommit = true) { showEmojiPicker() }, keyParams(0.95f))
+        bottom.addView(keyButton(if (symbols) "1234" else "☺", special = true) {
+            if (symbols) {
+                symbolPage = !symbolPage
+                renderKeys()
+            } else showEmojiPicker()
+        }, keyParams(0.95f))
         bottom.addView(keyButton("", fastCommit = true) {
             // Route space to the prompt editor while Ask AI is open.
             commit(" ")
