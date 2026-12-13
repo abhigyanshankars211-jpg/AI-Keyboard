@@ -18,8 +18,8 @@ class OfflineGrammarEngine(
     fun loadFrequencyDictionary(input: InputStream) {
         BufferedReader(InputStreamReader(input, Charsets.UTF_8)).useLines { lines ->
             lines.forEach { line ->
-                val fields = line.trim().split('\\t')
-                val word = fields.firstOrNull().orEmpty()
+                val fields = line.trim().split('\t')
+                val word = fields.getOrNull(0).orEmpty()
                 val frequency = fields.getOrNull(1)?.toLongOrNull() ?: 1L
                 if (word.isNotBlank() && word.all { it.isLetter() }) {
                     spellIndex.addWord(word, frequency)
