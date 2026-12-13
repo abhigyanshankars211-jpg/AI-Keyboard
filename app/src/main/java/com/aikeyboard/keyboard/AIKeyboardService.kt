@@ -705,7 +705,7 @@ class AIKeyboardService : InputMethodService() {
         if (textBeforeSpace.isBlank()) return
         val boundarySearchEnd = if (textBeforeSpace.lastOrNull() in listOf('.', '!', '?')) textBeforeSpace.length - 1 else textBeforeSpace.length
         val sentenceStart = textBeforeSpace.substring(0, boundarySearchEnd)
-            .indexOfLast { it == '.' || it == '!' || it == '?' || it == '\\n' } + 1
+            .indexOfLast { it == '.' || it == '!' || it == '?' || it == '\n' } + 1
         val sentence = textBeforeSpace.substring(sentenceStart).trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
         if (!isEnglishSentenceForGrammar(sentence)) return
