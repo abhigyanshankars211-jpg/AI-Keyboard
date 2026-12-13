@@ -84,6 +84,7 @@ class AIKeyboardService : InputMethodService() {
     private val suggestionHandler = Handler(Looper.getMainLooper())
     private var pendingSuggestionRequest: Runnable? = null
     private var pendingGrammarRequest: Runnable? = null
+    private var pendingEnglishAutoGrammarRequest: Runnable? = null
     private var grammarSuggestionOriginal: String? = null
     private var suggestionForNextWord = false
     private val completions = listOf("about","after","again","also","always","am","and","are","because","been","before","best","but","can","come","could","day","did","do","does","doing","done","for","from","get","give","go","good","great","have","hello","her","here","how","i","if","in","is","it","just","know","like","love","make","me","more","my","need","new","no","not","now","of","on","one","only","or","our","out","please","really","right","see","she","so","some","sorry","thank","that","the","their","them","then","there","they","think","this","time","to","today","too","up","us","very","want","was","we","well","what","when","where","who","will","with","yes","you","your")
@@ -683,6 +684,71 @@ class AIKeyboardService : InputMethodService() {
         )
         val words = Regex("[A-Za-z]+").findAll(sentence).map { it.value.lowercase(Locale.ROOT) }.toList()
         return words.size >= 3 && words.none { it in romanHindiWords }
+    }
+
+    // Grammarly-style English sentence correction after the user pauses on a space.
+    // The captured editor text is rechecked before replacement to avoid overwriting newer typing.
+    private fun scheduleEnglishSentenceAutoCorrection() {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("smart_grammar_enabled", true) ||
+            isSensitiveField() || symbols || aiPromptInput != null
+        ) return
+        val connection = currentInputConnection ?: return
+        val before = try { connection.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return }
+        val trailingWhitespace = before.takeLastWhile { it.isWhitespace() }
+        val textBeforeSpace = before.dropLast(trailingWhitespace.length)
+        if (textBeforeSpace.isBlank()) return
+        val sentenceStart = textBeforeSpace.indexOfLast { it in ".!?\\n" } + 1
+        val sentence = textBeforeSpace.substring(sentenceStart).trim()
+        if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
+        if (!isEnglishSentenceForGrammar(sentence)) return
+
+        pendingEnglishAutoGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
+        val sequence = ++grammarRequestSequence
+        val task = Runnable {
+            pendingEnglishAutoGrammarRequest = null
+            if (sequence != grammarRequestSequence || isSensitiveField()) return@Runnable
+            val current = try { currentInputConnection?.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return@Runnable }
+            if (current != before) return@Runnable
+            val backendUrl = prefs.getString("backend_url", "").orEmpty()
+            val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
+            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
+            serviceScope.launch {
+                try {
+                    val result = OpenAIProvider(backendUrl) { token }.generate(
+                        AIRequest(
+                            prompt = sentence,
+                            instruction = "You are an English-only Grammarly-style proofreader. Correct the complete English sentence for grammar, spelling, word choice, capitalization and punctuation. Return ONLY the corrected English sentence, with the same meaning and tone. Do not translate, explain, add facts, or wrap it in quotes. If already correct, return it unchanged."
+                        )
+                    )
+                    if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
+                    val latest = try { currentInputConnection?.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return@launch }
+                    if (latest != before) return@launch
+                    if (result !is AIResult.Success) return@launch
+                    val corrected = result.text.trim().removeSurrounding("\"")
+                    if (corrected.isBlank() || corrected == sentence ||
+                        !isEnglishSentenceForGrammar(corrected)
+                    ) return@launch
+                    val replaceLength = textBeforeSpace.length - sentenceStart + trailingWhitespace.length
+                    val editor = currentInputConnection ?: return@launch
+                    editor.beginBatchEdit()
+                    try {
+                        markSelfEdit()
+                        editor.deleteSurroundingText(replaceLength, 0)
+                        editor.commitText(corrected + trailingWhitespace, 1)
+                    } finally {
+                        editor.endBatchEdit()
+                    }
+                    beforeCursorWord = ""
+                    grammarSuggestionOriginal = null
+                    updateSuggestions()
+                } catch (_: Exception) {
+                    // Never interrupt typing if the optional AI service is unavailable.
+                }
+            }
+        }
+        pendingEnglishAutoGrammarRequest = task
+        suggestionHandler.postDelayed(task, 1100L)
     }
 
     private fun requestGrammarSuggestion() {
@@ -2334,7 +2400,10 @@ class AIKeyboardService : InputMethodService() {
         } else if (value.any { it.isLetter() }) clearWordMeaning()
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
-        if (value == " ") requestEnglishAutoCorrection()
+        if (value == " ") {
+            requestEnglishAutoCorrection()
+            scheduleEnglishSentenceAutoCorrection()
+        }
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
         if (value in listOf(".", "!", "?")) showSentenceMeaningForCompletedSentence()
