@@ -680,7 +680,10 @@ class AIKeyboardService : InputMethodService() {
             "nhi", "ni", "kar", "karo", "kr", "raha", "rahi", "rahe", "rhe", "gaya", "gayi",
             "gaye", "gya", "gyi", "chahiye", "acha", "accha", "aur", "lekin", "par", "se",
             "ko", "ka", "ki", "ke", "bhi", "ab", "bas", "batao", "btao", "bolo", "hoga",
-            "hogi", "honge", "kyunki", "iska", "iski", "iske", "vo", "ye", "yaha", "waha"
+            "hogi", "honge", "kyunki", "iska", "iski", "iske", "vo", "ye", "yaha", "waha",
+            "hu", "hoon", "hun", "krna", "karna", "krke", "karke", "rhi", "rha", "rhe",
+            "mujh", "mujhse", "aapko", "tumko", "unhe", "unka", "unki", "unka", "kyu",
+            "kab", "kaha", "kidhar", "kitna", "kitni", "kitne", "wala", "wali", "wale"
         )
         val words = Regex("[A-Za-z]+").findAll(sentence).map { it.value.lowercase(Locale.ROOT) }.toList()
         return words.size >= 3 && words.none { it in romanHindiWords }
@@ -698,7 +701,9 @@ class AIKeyboardService : InputMethodService() {
         val trailingWhitespace = before.takeLastWhile { it.isWhitespace() }
         val textBeforeSpace = before.dropLast(trailingWhitespace.length)
         if (textBeforeSpace.isBlank()) return
-        val sentenceStart = textBeforeSpace.indexOfLast { it in ".!?\\n" } + 1
+        val boundarySearchEnd = if (textBeforeSpace.lastOrNull() in listOf('.', '!', '?')) textBeforeSpace.length - 1 else textBeforeSpace.length
+        val sentenceStart = textBeforeSpace.substring(0, boundarySearchEnd)
+            .indexOfLast { it == '.' || it == '!' || it == '?' || it == '\\n' } + 1
         val sentence = textBeforeSpace.substring(sentenceStart).trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
         if (!isEnglishSentenceForGrammar(sentence)) return
