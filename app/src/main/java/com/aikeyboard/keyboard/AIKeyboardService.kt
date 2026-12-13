@@ -39,6 +39,7 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
+import android.widget.GridView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -82,6 +83,9 @@ class AIKeyboardService : InputMethodService() {
     private var pendingSuggestionRequest: Runnable? = null
     private var pendingGrammarRequest: Runnable? = null
     private var grammarSuggestionOriginal: String? = null
+    private var suggestionForNextWord = false
+    private val completions = listOf("about","after","again","also","always","am","and","are","because","been","before","best","but","can","come","could","day","did","do","does","doing","done","for","from","get","give","go","good","great","have","hello","her","here","how","i","if","in","is","it","just","know","like","love","make","me","more","my","need","new","no","not","now","of","on","one","only","or","our","out","please","really","right","see","she","so","some","sorry","thank","that","the","their","them","then","there","they","think","this","time","to","today","too","up","us","very","want","was","we","well","what","when","where","who","will","with","yes","you","your")
+    private val nextWords = mapOf("i" to listOf("am","will","have"), "you" to listOf("are","can","will"), "we" to listOf("are","can","will"), "they" to listOf("are","have","will"), "he" to listOf("is","has","will"), "she" to listOf("is","has","will"), "it" to listOf("is","was","will"), "this" to listOf("is","was","will"), "that" to listOf("is","was","will"), "how" to listOf("are","do"), "what" to listOf("is","about"), "thank" to listOf("you"), "good" to listOf("morning","night"), "see" to listOf("you"), "can" to listOf("you","i"), "do" to listOf("you","not"), "are" to listOf("you","we"), "have" to listOf("a","to"), "will" to listOf("be","you"), "love" to listOf("you","it"))
     private var grammarRequestSequence: Int = 0
     private var autoCorrectRequestSequence: Int = 0
     private var pendingAutoCorrectWord: String? = null
@@ -388,9 +392,14 @@ class AIKeyboardService : InputMethodService() {
                 setOnClickListener {
                     val word = text?.toString().orEmpty()
                     if (word.isNotBlank()) {
-                        val originalSentence = grammarSuggestionOriginal
-                        if (originalSentence != null) replaceGrammarSentence(originalSentence, word)
-                        else replaceCurrentWord(word)
+                        if (suggestionForNextWord) {
+                            commit("$word ")
+                            suggestionForNextWord = false
+                        } else {
+                            val originalSentence = grammarSuggestionOriginal
+                            if (originalSentence != null) replaceGrammarSentence(originalSentence, word)
+                            else replaceCurrentWord(word)
+                        }
                     }
                 }
             }
@@ -430,11 +439,11 @@ class AIKeyboardService : InputMethodService() {
                         val result = results.firstOrNull() ?: return
                         val sequence = result.sequence
                         val word = requestedWord
-                        val options = (0 until result.suggestionsCount)
+                        val spellOptions = (0 until result.suggestionsCount)
                             .mapNotNull { result.getSuggestionAt(it) }
                             .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
                             .distinct()
-                            .take(3)
+            val options = (spellOptions + completeWordOptions(word)).distinct().take(3)
                         suggestionHandler.post {
                             if (sequence == suggestionRequestSequence &&
                                 word.isNotBlank() &&
@@ -500,6 +509,11 @@ class AIKeyboardService : InputMethodService() {
         return Regex("[\\p{L}']+$").find(before)?.value.orEmpty()
     }
 
+    private fun completeWordOptions(prefix: String): List<String> =
+        if (prefix.length < 2) emptyList() else completions.filter {
+            it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true)
+        }.take(3)
+
     private fun updateSuggestions() {
         if (!::suggestionContainer.isInitialized) return
 
@@ -531,12 +545,23 @@ class AIKeyboardService : InputMethodService() {
                 beforeCursorWord
             } ?: return@Runnable
             beforeCursorWord = live
+            if (live.isBlank()) {
+                val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+                val previous = Regex("[\\p{L}']+\\s+$").find(before)?.value?.trim()?.lowercase(Locale.ROOT)
+                val predictions = previous?.let { nextWords[it] }.orEmpty()
+                suggestionForNextWord = predictions.isNotEmpty()
+                showSuggestionOptions(predictions)
+                requestedWord = ""
+                return@Runnable
+            }
             if (live.length < 2) {
                 requestedWord = ""
                 showSuggestionOptions(emptyList())
                 return@Runnable
             }
             requestedWord = live
+            val localCompletions = completeWordOptions(live)
+            if (localCompletions.isNotEmpty()) showSuggestionOptions(localCompletions)
             ensureSpellCheckerSession()
             try {
                 spellCheckerSession?.getSuggestions(
@@ -2077,6 +2102,76 @@ class AIKeyboardService : InputMethodService() {
         }
     }
 
+    private fun showEmojiPicker() {
+        val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+        val groups = linkedMapOf(
+            "Recent" to emptyList<String>(),
+            "Smileys" to "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😍 🥰 😘 😋 😛 😜 🤪 😎 🥳 😔 😢 😭 😡 🤗 🤔 😴".split(" "),
+            "People" to "👋 👍 👎 👏 🙌 🙏 💪 👶 🧒 👦 👧 🧑 👨 👩".split(" "),
+            "Animals" to "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🦆 🦉 🦋 🐢 🐍 🐙 🐬".split(" "),
+            "Food" to "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍒 🍑 🥭 🍍 🥝 🍅 🥑 🥔 🥕 🌽 🍞 🧀 🍳 🍔 🍟 🍕 🌮 🍦 🍩 🍪 🎂 ☕".split(" "),
+            "Travel" to "🚗 🚕 🚌 🚓 🚑 🚒 🚲 🛵 🚂 ✈️ 🚀 🚁 🚢 🗺️ 🏖️ 🏝️ 🏕️ 🏙️".split(" "),
+            "Objects" to "⌚ 📱 💻 ⌨️ 🖥️ 📷 📺 🎧 🎤 🔔 🔋 💡 🔑 🔒 ✏️ 📚 🧪 🔬 💊".split(" "),
+            "Symbols" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💕 💞 💓 💗 💖 💯 🔥 ⭐ ✨ 🎉 ✅ ❌ ❓".split(" "),
+            "Flags" to "🏳️ 🏴 🏁 🚩 🇮🇳 🇺🇸 🇬🇧 🇨🇦 🇦🇺 🇯🇵 🇫🇷 🇩🇪 🇮🇹 🇧🇷 🇷🇺 🇨🇳".split(" ")
+        )
+        val recent = prefs.getString("recent_emojis", "").orEmpty().split("|").filter { it.isNotBlank() }.take(24)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
+        val search = EditText(this).apply { hint = "Search emoji"; singleLine = true; textSize = 15f }
+        root.addView(search, LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+        val tabs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabs.addView(tabRow); root.addView(tabs)
+        val grid = GridView(this).apply { numColumns = 7; verticalSpacing = dp(4); horizontalSpacing = dp(2) }
+        root.addView(grid, LinearLayout.LayoutParams.MATCH_PARENT, dp(245))
+        val all = groups.filterKeys { it != "Recent" }.values.flatten().distinct()
+        var active = "Smileys"
+        var shown = groups[active].orEmpty()
+        fun display(items: List<String>) {
+            shown = items
+            grid.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = (convertView as? TextView) ?: TextView(this@AIKeyboardService)
+                    v.text = getItem(position); v.textSize = 26f; v.gravity = Gravity.CENTER
+                    v.setTextColor(Color.WHITE); v.setPadding(0, dp(5), 0, dp(5))
+                    return v
+                }
+            }
+        }
+        fun choose(category: String) {
+            active = category; search.setText("")
+            display(if (category == "Recent") recent else groups[category].orEmpty())
+        }
+        groups.keys.forEach { category ->
+            val tab = TextView(this).apply {
+                text = when(category) { "Recent" -> "◷"; "Smileys" -> "☺"; "People" -> "♟"; "Animals" -> "🐾"; "Food" -> "🍎"; "Travel" -> "🚗"; "Objects" -> "💡"; "Symbols" -> "♡"; else -> "🏳️" }
+                textSize = 20f; gravity = Gravity.CENTER; setPadding(dp(12), dp(7), dp(12), dp(7))
+                setTextColor(Color.WHITE); background = roundedKey(specialColor, 9)
+                setOnClickListener { choose(category) }
+            }
+            tabRow.addView(tab, LinearLayout.LayoutParams(dp(48), dp(42)).apply { marginEnd = dp(5) })
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val q = s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                display(if (q.isBlank()) (if (active == "Recent") recent else groups[active].orEmpty()) else {
+                    val category = when { "smil" in q || "face" in q || "happy" in q -> "Smileys"; "animal" in q || "dog" in q || "cat" in q -> "Animals"; "food" in q || "fruit" in q -> "Food"; "flag" in q -> "Flags"; "heart" in q || "love" in q -> "Symbols"; "car" in q || "travel" in q -> "Travel"; "people" in q || "hand" in q -> "People"; else -> null }
+                    category?.let { groups[it].orEmpty() } ?: all
+                })
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        grid.setOnItemClickListener { _, _, position, _ ->
+            val emoji = shown.getOrNull(position) ?: return@setOnItemClickListener
+            commit(emoji)
+            prefs.edit().putString("recent_emojis", (listOf(emoji) + recent.filterNot { it == emoji }).take(24).joinToString("|")).apply()
+        }
+        choose("Smileys")
+        val dialog = AlertDialog.Builder(this).setTitle("Choose emoji").setView(root).setNegativeButton("Close", null).create()
+        attachDialogToKeyboard(dialog); dialog.show(); applyDarkDialog(dialog)
+    }
+
     private fun renderKeys() {
         keysContainer.removeAllViews()
         letterKeyViews.clear()
@@ -2123,7 +2218,7 @@ class AIKeyboardService : InputMethodService() {
             renderKeys()
         }, keyParams(1.45f))
         bottom.addView(keyButton(",", special = true, fastCommit = true) { commit(",") }, keyParams(0.78f))
-        bottom.addView(keyButton("☺", fastCommit = true) { commit("😊") }, keyParams(0.95f))
+        bottom.addView(keyButton("☺", fastCommit = true) { showEmojiPicker() }, keyParams(0.95f))
         bottom.addView(keyButton("", fastCommit = true) {
             // Route space to the prompt editor while Ask AI is open.
             commit(" ")
