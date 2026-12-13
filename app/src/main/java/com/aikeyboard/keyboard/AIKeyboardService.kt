@@ -2229,11 +2229,8 @@ class AIKeyboardService : InputMethodService() {
             renderKeys()
         }, keyParams(1.45f))
         bottom.addView(keyButton(",", special = true, fastCommit = true) { commit(",") }, keyParams(0.78f))
-        bottom.addView(keyButton(if (symbols) "1234" else "☺", special = true) {
-            if (symbols) {
-                symbolPage = !symbolPage
-                renderKeys()
-            } else showEmojiPicker()
+        bottom.addView(keyButton("☺", special = true) {
+            showEmojiPicker()
         }, keyParams(0.95f))
         bottom.addView(keyButton("", fastCommit = true) {
             // Route space to the prompt editor while Ask AI is open.
