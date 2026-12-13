@@ -2220,7 +2220,7 @@ class AIKeyboardService : InputMethodService() {
             if (index == 2) line.addView(keyButton("⌫", special = true) {
                 deleteBackward()
             }, keyParams(1.35f))
-            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(54))
+            keysContainer.addView(line, LinearLayout.LayoutParams.MATCH_PARENT, dp(58))
         }
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2270,7 +2270,7 @@ class AIKeyboardService : InputMethodService() {
                 }
             }
         }, keyParams(1.3f))
-        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(57))
+        keysContainer.addView(bottom, LinearLayout.LayoutParams.MATCH_PARENT, dp(60))
     }
 
     private fun commit(value: String) {
@@ -2824,10 +2824,10 @@ class AIKeyboardService : InputMethodService() {
         )
         background = normalBackground
         setPadding(0, 0, 0, 0)
-        minHeight = 0
-        minimumHeight = 0
-        minWidth = 0
-        minimumWidth = 0
+        minHeight = dp(44)
+        minimumHeight = dp(44)
+        minWidth = dp(24)
+        minimumWidth = dp(24)
         isClickable = true
         isFocusable = false
         isHapticFeedbackEnabled = true
@@ -2902,7 +2902,8 @@ class AIKeyboardService : InputMethodService() {
 
     private fun keyParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         // Keep gaps small so each key gets a larger touch target.
-        setMargins(dp(2), dp(3), dp(2), dp(3))
+        // Reduce dead gaps so the finger lands on a key rather than between keys.
+        setMargins(dp(1), dp(1), dp(1), dp(1))
     }
 
     private fun toolParams(weight: Float) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
