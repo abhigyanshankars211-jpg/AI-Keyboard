@@ -47,6 +47,8 @@ import android.widget.Toast
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
+import com.aikeyboard.grammar.OfflineGrammarEngine
+import com.aikeyboard.grammar.OfflineGrammarDictionary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,6 +110,7 @@ class AIKeyboardService : InputMethodService() {
     private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var offlineGrammarEngine: OfflineGrammarEngine? = null
     private var nativeTextToSpeech: TextToSpeech? = null
     private var voicePlayer: MediaPlayer? = null
     private var nativeTtsReady = false
@@ -124,6 +127,18 @@ class AIKeyboardService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         initializePianoSounds()
+        // Build the dictionary index away from the UI thread; never block keyboard startup.
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val engine = OfflineGrammarEngine()
+                assets.open(OfflineGrammarDictionary.ASSET_PATH).use(engine::loadFrequencyDictionary)
+                withContext(Dispatchers.Main.immediate) {
+                    offlineGrammarEngine = engine
+                }
+            } catch (_: Exception) {
+                // If the optional dictionary asset cannot load, leave typing uninterrupted.
+            }
+        }
     }
 
     private fun initializePianoSounds() {
@@ -693,11 +708,13 @@ class AIKeyboardService : InputMethodService() {
 
     // Grammarly-style English sentence correction after the user pauses on a space.
     // The captured editor text is rechecked before replacement to avoid overwriting newer typing.
+    // Local-only Grammarly-style correction after Space. No network request is made.
     private fun scheduleEnglishSentenceAutoCorrection() {
         val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
         if (!prefs.getBoolean("smart_grammar_enabled", true) ||
             isSensitiveField() || symbols || aiPromptInput != null
         ) return
+        val engine = offlineGrammarEngine ?: return
         val connection = currentInputConnection ?: return
         val before = try { connection.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return }
         val trailingWhitespace = before.takeLastWhile { it.isWhitespace() }
@@ -717,45 +734,32 @@ class AIKeyboardService : InputMethodService() {
             if (sequence != grammarRequestSequence || isSensitiveField()) return@Runnable
             val current = try { currentInputConnection?.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return@Runnable }
             if (current != before) return@Runnable
-            val backendUrl = prefs.getString("backend_url", "").orEmpty()
-            val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
-            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
-            serviceScope.launch {
-                try {
-                    val result = OpenAIProvider(backendUrl) { token }.generate(
-                        AIRequest(
-                            prompt = sentence,
-                            instruction = "You are an English-only Grammarly-style proofreader. Correct the complete English sentence for grammar, spelling, word choice, capitalization and punctuation. Return ONLY the corrected English sentence, with the same meaning and tone. Do not translate, explain, add facts, or wrap it in quotes. If already correct, return it unchanged."
-                        )
-                    )
-                    if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
-                    val latest = try { currentInputConnection?.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return@launch }
-                    if (latest != before) return@launch
-                    if (result !is AIResult.Success) return@launch
-                    val corrected = result.text.trim().removeSurrounding("\"")
-                    if (corrected.isBlank() || corrected == sentence ||
-                        !isEnglishSentenceForGrammar(corrected)
-                    ) return@launch
+            serviceScope.launch(Dispatchers.Default) {
+                val result = try { engine.analyze(sentence) } catch (_: Exception) { return@launch }
+                withContext(Dispatchers.Main.immediate) {
+                    if (sequence != grammarRequestSequence || isSensitiveField()) return@withContext
+                    val latest = try { currentInputConnection?.getTextBeforeCursor(600, 0)?.toString().orEmpty() } catch (_: Exception) { return@withContext }
+                    if (latest != before || !result.shouldAutoApply ||
+                        result.corrected == sentence || !isEnglishSentenceForGrammar(result.corrected)
+                    ) return@withContext
                     val replaceLength = textBeforeSpace.length - sentenceStart + trailingWhitespace.length
-                    val editor = currentInputConnection ?: return@launch
+                    val editor = currentInputConnection ?: return@withContext
                     editor.beginBatchEdit()
                     try {
                         markSelfEdit()
                         editor.deleteSurroundingText(replaceLength, 0)
-                        editor.commitText(corrected + trailingWhitespace, 1)
+                        editor.commitText(result.corrected + trailingWhitespace, 1)
                     } finally {
                         editor.endBatchEdit()
                     }
                     beforeCursorWord = ""
                     grammarSuggestionOriginal = null
                     updateSuggestions()
-                } catch (_: Exception) {
-                    // Never interrupt typing if the optional AI service is unavailable.
                 }
             }
         }
         pendingEnglishAutoGrammarRequest = task
-        suggestionHandler.postDelayed(task, 350L)
+        suggestionHandler.postDelayed(task, 40L)
     }
 
     private fun requestGrammarSuggestion() {
@@ -763,6 +767,7 @@ class AIKeyboardService : InputMethodService() {
                 .getBoolean("smart_grammar_enabled", true) ||
             isSensitiveField() || symbols || aiPromptInput != null
         ) return
+        val engine = offlineGrammarEngine ?: return
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(500, 0)?.toString().orEmpty()
         if (before.isBlank() || before.lastOrNull() !in listOf('.', '!', '?')) return
@@ -770,9 +775,8 @@ class AIKeyboardService : InputMethodService() {
         val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
         val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
-        // Automatic grammar correction is English-only. Ignore Devanagari and
-        // common Roman-Hindi/Hinglish sentences so they are never rewritten.
         if (!isEnglishSentenceForGrammar(sentence)) return
+
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
         val sequence = ++grammarRequestSequence
         val request = Runnable {
@@ -780,56 +784,43 @@ class AIKeyboardService : InputMethodService() {
             if (sequence != grammarRequestSequence || isSensitiveField()) return@Runnable
             val currentBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
             if (currentBefore != before) return@Runnable
-            val prefs = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-            val backendUrl = prefs.getString("backend_url", "").orEmpty()
-            val token = com.aikeyboard.SecureTokenStore(this).read().orEmpty()
-            if (backendUrl.isBlank() || token.isBlank()) return@Runnable
-            serviceScope.launch {
-                try {
-                    val result = OpenAIProvider(backendUrl) { token }.generate(
-                        AIRequest(
-                            prompt = sentence,
-                            instruction = "Check this completed sentence for grammar and spelling. Return ONLY the corrected sentence, preserving its original language (English, Hindi, or Hinglish), meaning, tone, and punctuation. Do not translate, explain, or add quotation marks. If it is already correct, return it unchanged."
-                        )
-                    )
-                    if (sequence != grammarRequestSequence || isSensitiveField()) return@launch
+            serviceScope.launch(Dispatchers.Default) {
+                val result = try { engine.analyze(sentence) } catch (_: Exception) { return@launch }
+                withContext(Dispatchers.Main.immediate) {
+                    if (sequence != grammarRequestSequence || isSensitiveField()) return@withContext
                     val latestBefore = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
-                    if (latestBefore != before) return@launch
-                    if (result is AIResult.Success) {
-                        val corrected = result.text.trim()
-                        if (corrected.isNotBlank() && corrected != sentence) {
-                            grammarSuggestionOriginal = sentence
-                            val redHighlight = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                                .getBoolean("grammar_red_highlight_enabled", true)
-                            val originalWords = sentence.split(Regex("\\s+"))
-                            val correctedWords = corrected.split(Regex("\\s+"))
-                            val wrongWord = originalWords.zip(correctedWords)
-                                .firstOrNull { (old, new) -> old != new }?.first
-                                ?: originalWords.firstOrNull().orEmpty()
-                            if (redHighlight && suggestionViews.isNotEmpty()) {
-                                suggestionContainer.visibility = View.VISIBLE
-                                suggestionViews[0].text = wrongWord
-                                suggestionViews[0].setTextColor(Color.rgb(244, 92, 92))
-                                suggestionViews[0].isEnabled = false
-                                suggestionViews[1].text = corrected
-                                suggestionViews[1].setTextColor(labelColor)
-                                suggestionViews[1].textSize = 11f
-                                suggestionViews[1].isEnabled = true
-                                suggestionViews[2].text = ""
-                                suggestionViews[2].visibility = View.INVISIBLE
-                            } else {
-                                showSuggestionOptions(listOf(corrected))
-                                suggestionViews.firstOrNull()?.textSize = 11f
-                            }
-                        }
+                    if (latestBefore != before || result.corrected == sentence ||
+                        !isEnglishSentenceForGrammar(result.corrected)
+                    ) return@withContext
+                    grammarSuggestionOriginal = sentence
+                    val corrected = result.corrected
+                    val redHighlight = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                        .getBoolean("grammar_red_highlight_enabled", true)
+                    val originalWords = sentence.split(Regex("\\s+"))
+                    val correctedWords = corrected.split(Regex("\\s+"))
+                    val wrongWord = originalWords.zip(correctedWords)
+                        .firstOrNull { (old, new) -> old != new }?.first
+                        ?: originalWords.firstOrNull().orEmpty()
+                    if (redHighlight && suggestionViews.isNotEmpty()) {
+                        suggestionContainer.visibility = View.VISIBLE
+                        suggestionViews[0].text = wrongWord
+                        suggestionViews[0].setTextColor(Color.rgb(244, 92, 92))
+                        suggestionViews[0].isEnabled = false
+                        suggestionViews[1].text = corrected
+                        suggestionViews[1].setTextColor(labelColor)
+                        suggestionViews[1].textSize = 11f
+                        suggestionViews[1].isEnabled = true
+                        suggestionViews[2].text = ""
+                        suggestionViews[2].visibility = View.INVISIBLE
+                    } else {
+                        showSuggestionOptions(listOf(corrected))
+                        suggestionViews.firstOrNull()?.textSize = 11f
                     }
-                } catch (_: Exception) {
-                    // Optional AI feature: never block or interrupt typing.
                 }
             }
         }
         pendingGrammarRequest = request
-        suggestionHandler.postDelayed(request, 900L)
+        suggestionHandler.postDelayed(request, 80L)
     }
 
     private fun replaceCurrentWord(replacement: String) {
@@ -2408,8 +2399,10 @@ class AIKeyboardService : InputMethodService() {
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
         if (value == " ") {
-            requestEnglishAutoCorrection()
-            scheduleEnglishSentenceAutoCorrection()
+            val grammarEnabled = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
+                .getBoolean("smart_grammar_enabled", true)
+            if (grammarEnabled) scheduleEnglishSentenceAutoCorrection()
+            else requestEnglishAutoCorrection()
         }
         if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
