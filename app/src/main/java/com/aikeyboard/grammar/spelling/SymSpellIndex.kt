@@ -2,7 +2,7 @@ package com.aikeyboard.grammar.spelling
 
 /**
  * Compact SymSpell-style delete index. Dictionary words and frequencies are supplied
- * by the separately licensed, versioned asset pack; no vocabulary is bundled here.
+ * by the separately licensed, versioned English asset pack.
  */
 class SymSpellIndex(
     private val maxEditDistance: Int = 2
