@@ -21,6 +21,14 @@ class SymSpellIndexTest {
         assertTrue(index.suggest("hello").isEmpty())
     }
 
+    @Test fun ambiguousNearestCandidatesAreNotAutoCorrected() {
+        val index = SymSpellIndex()
+        index.addWord("cat", 10)
+        index.addWord("bat", 10)
+
+        assertEquals(null, index.correctionCandidate("at"))
+    }
+
     @Test fun blankInputHasNoSuggestions() {
         assertTrue(SymSpellIndex().suggest(" ").isEmpty())
     }
