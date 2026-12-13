@@ -669,9 +669,25 @@ class AIKeyboardService : InputMethodService() {
         updateSuggestions()
     }
 
+    private fun isEnglishSentenceForGrammar(sentence: String): Boolean {
+        if (sentence.any { it in '\\u0900'..'\\u097F' }) return false
+        if (!sentence.all { it.isLetter() && it.code < 128 || it.isWhitespace() || it in ".,!?;:'\\"()-" }) return false
+        val romanHindiWords = setOf(
+            "hai", "hain", "ho", "hua", "hui", "tha", "thi", "the", "kya", "kyu", "kyun",
+            "kaise", "kaisa", "kaisi", "mujhe", "muje", "tum", "tumhe", "aap", "ap",
+            "mai", "main", "mera", "meri", "mere", "tera", "teri", "tere", "nahi", "nahin",
+            "nhi", "ni", "kar", "karo", "kr", "raha", "rahi", "rahe", "rhe", "gaya", "gayi",
+            "gaye", "gya", "gyi", "chahiye", "acha", "accha", "aur", "lekin", "par", "se",
+            "ko", "ka", "ki", "ke", "bhi", "ab", "bas", "batao", "btao", "bolo", "hoga",
+            "hogi", "honge", "kyunki", "iska", "iski", "iske", "vo", "ye", "yaha", "waha"
+        )
+        val words = Regex("[A-Za-z]+").findAll(sentence).map { it.value.lowercase(Locale.ROOT) }.toList()
+        return words.size >= 3 && words.none { it in romanHindiWords }
+    }
+
     private fun requestGrammarSuggestion() {
         if (!getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-                .getBoolean("smart_grammar_enabled", false) ||
+                .getBoolean("smart_grammar_enabled", true) ||
             isSensitiveField() || symbols || aiPromptInput != null
         ) return
         val connection = currentInputConnection ?: return
@@ -681,6 +697,9 @@ class AIKeyboardService : InputMethodService() {
         val boundary = prefix.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'))
         val sentence = (prefix.substring(boundary + 1) + before.last()).trim()
         if (sentence.length < 8 || sentence.split(Regex("\\s+")).size < 3) return
+        // Automatic grammar correction is English-only. Ignore Devanagari and
+        // common Roman-Hindi/Hinglish sentences so they are never rewritten.
+        if (!isEnglishSentenceForGrammar(sentence)) return
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
         val sequence = ++grammarRequestSequence
         val request = Runnable {
