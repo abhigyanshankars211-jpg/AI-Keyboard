@@ -71,8 +71,6 @@ class AIKeyboardService : InputMethodService() {
     private var autoCorrectRequestSequence: Int = 0
     private var pendingAutoCorrectWord: String? = null
     @Volatile private var offlineEnglishDictionary: OfflineEnglishDictionary? = null
-    private val autoSpaceHandler = Handler(Looper.getMainLooper())
-    private var pendingAutoSpace: Runnable? = null
     private val backspaceHandler = Handler(Looper.getMainLooper())
     private var backspaceRepeatTask: Runnable? = null
     // Letter keys kept so Shift only relabels them instead of rebuilding the keyboard.
@@ -239,8 +237,6 @@ class AIKeyboardService : InputMethodService() {
         pendingSuggestionRequest = null
         pendingGrammarRequest?.let { suggestionHandler.removeCallbacks(it) }
         pendingGrammarRequest = null
-        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
-        pendingAutoSpace = null
         backspaceRepeatTask?.let { backspaceHandler.removeCallbacks(it) }
         backspaceRepeatTask = null
         spellCheckerSession?.close()
@@ -298,8 +294,6 @@ class AIKeyboardService : InputMethodService() {
     override fun onFinishInput() {
         if (clipboardListenerRegistered) clipboardManager.removePrimaryClipChangedListener(clipboardListener)
         clipboardListenerRegistered = false
-        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
-        pendingAutoSpace = null
         ignoreExternalSelectionUntil = 0L
         beforeCursorWord = null
         super.onFinishInput()
@@ -710,8 +704,6 @@ class AIKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         val word = currentWordBeforeCursor()
         if (word.isBlank()) return
-        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
-        pendingAutoSpace = null
         connection.beginBatchEdit()
         var addedSpace = false
         try {
@@ -742,8 +734,6 @@ class AIKeyboardService : InputMethodService() {
             else if (start > 0) { val previous = Character.offsetByCodePoints(editable, start, -1); editable.delete(previous, start); promptEditor.setSelection(previous) }
             return
         }
-        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
-        pendingAutoSpace = null
         val connection = currentInputConnection ?: return
         connection.beginBatchEdit()
         var deletedSelection = false
@@ -1807,8 +1797,6 @@ class AIKeyboardService : InputMethodService() {
             }
             return
         }
-        pendingAutoSpace?.let { autoSpaceHandler.removeCallbacks(it) }
-        pendingAutoSpace = null
         val restoreShift = shifted
         val connection = currentInputConnection
         if (connection != null) {
@@ -1818,7 +1806,6 @@ class AIKeyboardService : InputMethodService() {
         rememberInserted(value)
         pendingGestureUndo = { undoCommittedText(value, restoreShift) }
         if (value == " ") requestEnglishAutoCorrection()
-        if (value.codePoints().toArray().all { Character.isLetter(it) }) scheduleAutoSpace()
         if (value in listOf(".", "!", "?")) requestGrammarSuggestion()
         updateSuggestions()
         if (shifted) {
@@ -1885,59 +1872,6 @@ class AIKeyboardService : InputMethodService() {
             val label = if (upper) base[0].uppercaseChar().toString() else base
             if (key.text?.toString() != label) key.text = label
         }
-    }
-
-    private fun scheduleAutoSpace() {
-        val enabled = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-            .getBoolean("auto_space_enabled", true)
-        if (!enabled || isSensitiveField()) return
-
-        val wordAtSchedule = beforeCursorWord
-        if (wordAtSchedule == null) {
-            // Mirror is cold. Wait out the same 700ms pause, then read once.
-            val task = Runnable {
-                pendingAutoSpace = null
-                if (isSensitiveField()) return@Runnable
-                val live = try {
-                    currentWordBeforeCursor()
-                } catch (_: Exception) {
-                    return@Runnable
-                }
-                beforeCursorWord = live
-                if (live.isBlank()) return@Runnable
-                insertAutoSpaceIfUnchanged(live)
-            }
-            pendingAutoSpace = task
-            autoSpaceHandler.postDelayed(task, 700L)
-            return
-        }
-        if (wordAtSchedule.isBlank()) return
-        val task = Runnable {
-            pendingAutoSpace = null
-            insertAutoSpaceIfUnchanged(wordAtSchedule)
-        }
-        pendingAutoSpace = task
-        autoSpaceHandler.postDelayed(task, 700L)
-    }
-
-    private fun insertAutoSpaceIfUnchanged(wordAtSchedule: String) {
-        val connection = currentInputConnection ?: return
-        if (isSensitiveField()) return
-        val enabled = getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE)
-            .getBoolean("auto_space_enabled", true)
-        if (!enabled) return
-        val live = try {
-            currentWordBeforeCursor()
-        } catch (_: Exception) {
-            return
-        }
-        if (live != wordAtSchedule) return
-        val nextChar = connection.getTextAfterCursor(1, 0)?.toString().orEmpty()
-        if (nextChar.isNotEmpty() && (nextChar.first().isWhitespace() || !Character.isLetterOrDigit(nextChar.first()))) return
-        markSelfEdit()
-        connection.commitText(" ", 1)
-        beforeCursorWord = ""
-        updateSuggestions()
     }
 
     private val softRainbowPalette = intArrayOf(
