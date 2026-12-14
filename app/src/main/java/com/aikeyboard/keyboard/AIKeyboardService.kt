@@ -1655,7 +1655,7 @@ class AIKeyboardService : InputMethodService() {
             // Keep the voice panel in the upper area so it never covers the visible IME.
             setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             attributes = attributes.apply {
-                y = dp(20)
+                y = dp(0)
                 width = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(280))
             }
             setSoftInputMode(
