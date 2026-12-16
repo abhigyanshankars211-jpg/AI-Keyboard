@@ -166,24 +166,34 @@ class MotionStudioActivity : Activity() {
     }
 
     private fun extractHtml(raw: String): String? {
-        var text = raw.trim().removePrefix("\uFEFF").trim()
-        text = text.replace(Regex("^\u0060\u0060\u0060(?:html)?\\s*", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\s*\u0060\u0060\u0060$"), "").trim()
+        var text = raw.removePrefix("\uFEFF").trim()
+
+        if (text.startsWith("```")) {
+            val firstLineEnd = text.indexOf('\n')
+            text = if (firstLineEnd >= 0) text.substring(firstLineEnd + 1) else text.removePrefix("```" + "html").removePrefix("```")
+            text = text.trimEnd()
+            if (text.endsWith("```")) text = text.dropLast(3).trimEnd()
+        }
+
         val doctypeAt = text.indexOf("<!doctype", ignoreCase = true)
         val htmlAt = text.indexOf("<html", ignoreCase = true)
         val starts = listOf(doctypeAt, htmlAt).filter { it >= 0 }
         if (starts.isNotEmpty()) {
             text = text.substring(starts.minOrNull()!!).trim()
             val closeAt = text.lastIndexOf("</html>", ignoreCase = true)
-            if (closeAt >= 0) text = text.substring(0, closeAt + 7)
-            else if (text.contains("<html", ignoreCase = true)) text += "\\n</body></html>"
+            if (closeAt >= 0) {
+                text = text.substring(0, closeAt + 7)
+            } else {
+                if (!text.contains("</body>", ignoreCase = true)) text += "\n</body>"
+                text += "\n</html>"
+            }
             return text.takeIf { it.contains("<html", ignoreCase = true) }
         }
+
         val fragmentPattern = Regex("<(body|div|canvas|svg|style|script|section|main|h[1-6])\\b", RegexOption.IGNORE_CASE)
         if (!fragmentPattern.containsMatchIn(text)) return null
         return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1\"><style>html,body{margin:0;width:100%;min-height:100%;background:#080a12;color:#fff}</style></head><body>$text</body></html>"
     }
-
     private fun saveHtml() {
         if (generatedHtml.isBlank()) {
             Toast.makeText(this, "Generate an animation first.", Toast.LENGTH_SHORT).show()
