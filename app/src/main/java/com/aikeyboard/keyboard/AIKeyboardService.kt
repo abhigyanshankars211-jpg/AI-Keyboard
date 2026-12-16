@@ -977,6 +977,14 @@ class AIKeyboardService : InputMethodService() {
                     Toast.makeText(this@AIKeyboardService, "Could not open Image Compress.", Toast.LENGTH_SHORT).show()
                 }
             },
+            "✨  Gyan Motion Studio" to {
+                try {
+                    startActivity(Intent(this@AIKeyboardService, com.aikeyboard.MotionStudioActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    Toast.makeText(this@AIKeyboardService, "Could not open Gyan Motion Studio.", Toast.LENGTH_SHORT).show()
+                }
+            },
             "🔊  Voice Generate" to { showTextToVoicePrompt() }
             ,
             "🌐  Sentence Meaning: " + (getSharedPreferences("ai_keyboard_settings", MODE_PRIVATE).getBoolean("sentence_meaning_enabled", false).let { if (it) "ON" else "OFF" }) to {
