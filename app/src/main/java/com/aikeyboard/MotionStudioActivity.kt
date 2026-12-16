@@ -17,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import com.aikeyboard.ai.AIRequest
 import com.aikeyboard.ai.AIResult
 import com.aikeyboard.ai.OpenAIProvider
@@ -168,12 +170,22 @@ class MotionStudioActivity : Activity() {
             Toast.makeText(this, "Generate an animation first.", Toast.LENGTH_SHORT).show()
             return
         }
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/html"
-            putExtra(Intent.EXTRA_SUBJECT, "My Gyan Motion animation")
-            putExtra(Intent.EXTRA_TEXT, generatedHtml)
+        runCatching {
+            val exportDir = File(cacheDir, "motion_exports").apply { mkdirs() }
+            val htmlFile = File(exportDir, "Gyan-Motion-Animation.html")
+            htmlFile.writeText(generatedHtml, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", htmlFile)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/html"
+                putExtra(Intent.EXTRA_SUBJECT, "My Gyan Motion animation")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Gyan Motion HTML", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Share animation HTML"))
+        }.onFailure {
+            Toast.makeText(this, "Could not prepare HTML for sharing: ${it.message}", Toast.LENGTH_LONG).show()
         }
-        startActivity(Intent.createChooser(send, "Share animation HTML"))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
