@@ -17,6 +17,9 @@
         </provider>
 
         <activity
+            android:name=".MotionStudioActivity"
+            android:exported="false" />
+        <activity
             android:name=".PdfToolsActivity"
             android:exported="false" />
         <activity
