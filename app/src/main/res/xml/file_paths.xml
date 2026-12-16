@@ -4,4 +4,5 @@
     <cache-path name="pdf_exports" path="pdf/" />
     <cache-path name="audio_exports" path="audio/" />
     <cache-path name="compressed_images" path="compressed_images/" />
+    <cache-path name="motion_exports" path="motion_exports/" />
 </paths>
